@@ -5,7 +5,7 @@ SPDX-License-Identifier: BSD-3-Clause
 
 //===============================================================================================================================================================================================================
 
-#include "xAppGSPlayer.h"
+#include "xAppQMIVGSP.h"
 #include "xErrMsg.h"
 #include "xMiscUtilsBASE.h"
 #include "xMiscUtilsCORE.h"
@@ -25,8 +25,8 @@ using namespace PMBB_NAMESPACE;
 int32 APP_MAIN(int argc, char *argv[], char* /*envp*/[])
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0); //the lines reach the console (or the pipe) at once, also before a crash
-    fmt::print("{}\n", xAppGSPlayer::c_BannerString);
-    xAppGSPlayer App;
+    fmt::print("{}\n", xAppQMIVGSP::c_BannerString);
+    xAppQMIVGSP App;
 
     //configuring
     App.registerCmdParams();

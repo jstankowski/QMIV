@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15 FATAL_ERROR)
 
 #=========================================================================================================================================
-# gsp-ui - window, input and overlay of GS-Player (SDL3 + Dear ImGui). Built once with the default compiler flags (not per microarchitecture
+# gsp-ui - window, input and overlay of QMIV-GS-player (SDL3 + Dear ImGui). Built once with the default compiler flags (not per microarchitecture
 # level) and used by the application through the plain interface of src/GspUi.h
 #=========================================================================================================================================
 set(LIB_GSP_UI_NAME "gsp-ui")

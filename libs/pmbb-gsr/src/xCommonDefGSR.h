@@ -30,10 +30,11 @@ using tProjInternalFloatType = flt32;
 //===============================================================================================================================================================================================================
 // Constants
 //===============================================================================================================================================================================================================
-#define LOG2_TILE_SIZE 5
-static constexpr int32 c_Log2TileSize     = LOG2_TILE_SIZE;             // log2(TileSize) 
-static constexpr int32 c_TileSize         = 1<<c_Log2TileSize; 
-static constexpr int32 c_TileArea         = c_TileSize*c_TileSize;
+static constexpr int32 c_Log2TileWidth    = 5; // log2(TileWidth) 
+static constexpr int32 c_Log2TileHeight   = 5; // log2(TileHeight)
+static constexpr int32 c_TileWidth        = 1<< c_Log2TileWidth ;
+static constexpr int32 c_TileHeight       = 1<< c_Log2TileHeight;
+static constexpr int32 c_TileArea         = c_TileWidth * c_TileHeight;
 static constexpr int32 c_DefProjBatchSize = 512;
 //projection/rasterization constants
 static constexpr flt32 c_CullSigmas        = 3.33f;         // ellipse radius in sigma units for culling/AABB
@@ -53,13 +54,15 @@ static constexpr bool  c_TileTerminate  = true; //early tile termination based o
 //===============================================================================================================================================================================================================
 // Types
 //===============================================================================================================================================================================================================
-using tGaussP  = FVGS::xGaussianCloudP;
-using tGaussI  = FVGS::xGaussianCloudI;
-using tCamPar  = FVGS::xCameraParams<flt64>;
-using tRstBuf  = xBfrPicP<flt32, 4>; //rasterizer buffer
-using tValidV  = std::vector<uint8>;
-using tSplIdxV = std::vector<int32>;
-using tPicM    = xPlane<uint16>;
+using tGaussI   = FVGS::xGaussianCloudI;
+using tCamPar   = FVGS::xCameraParams<flt64>;
+using tRstBuf   = xBfrPicP<flt32, 4>; //rasterizer buffer
+using tValidV   = std::vector<uint8>;
+using tSplIdxV  = std::vector<int32>;
+using tPicM     = xPlane<uint16>;
+
+using tTileBuff   = std::array<std::array<std::array<flt32, c_TileWidth>, c_TileHeight>, 4>; //[RGBA][y][x]
+using tTileBuffPV = std::vector<tTileBuff*>;
 
 using tTileSplatIdxV = std::vector<int32>;
 using tTileSplatIdxM = std::vector<tTileSplatIdxV>;
@@ -69,8 +72,8 @@ using tTileSplatIdxM = std::vector<tTileSplatIdxV>;
 //===============================================================================================================================================================================================================
 static inline int32 calcNumTiles(int32V2 PictureSize)
 {
-  const int32 NumTilesX = (PictureSize.getX() + c_TileSize - 1) >> c_Log2TileSize;
-  const int32 NumTilesY = (PictureSize.getY() + c_TileSize - 1) >> c_Log2TileSize;
+  const int32 NumTilesX = (PictureSize.getX() + c_TileWidth  - 1) >> c_Log2TileWidth ;
+  const int32 NumTilesY = (PictureSize.getY() + c_TileHeight - 1) >> c_Log2TileHeight;
   return NumTilesX * NumTilesY;
 }
 

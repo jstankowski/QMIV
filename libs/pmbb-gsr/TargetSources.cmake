@@ -1,12 +1,12 @@
-set(SRCLIST_COMMON_H src/xCommonDefGSR.h)
+﻿set(SRCLIST_COMMON_H src/xCommonDefGSR.h)
 
 set(SRCLIST_EXP_H src/xExponential.h   src/xExponentialAVX.h   src/xExponentialAVX512.h  )
 
 set(SRCLIST_PROJ_H src/xGSR_Projector.h src/xGSR_ProjectorSTD.h  )
 set(SRCLIST_PROJ_C                      src/xGSR_ProjectorSTD.cpp)
 
-set(SRCLIST_RAST_H src/xGSR_Rasterizer.h src/xGSR_RasterizerCmn.h src/xGSR_RasterizerSTD.h   src/xGSR_RasterizerAVX.h   src/xGSR_RasterizerAVX512.h  )
-set(SRCLIST_RAST_C                                                src/xGSR_RasterizerSTD.cpp src/xGSR_RasterizerAVX.cpp src/xGSR_RasterizerAVX512.cpp)
+set(SRCLIST_RAST_H src/xGSR_Rasterizer.h src/xGSR_RasterizerSTD.h   src/xGSR_RasterizerAVX.h   src/xGSR_RasterizerAVX512.h  )
+set(SRCLIST_RAST_C src/xGSR_RasterizerSTD.cpp src/xGSR_RasterizerAVX.cpp src/xGSR_RasterizerAVX512.cpp)
 
 set(SRCLIST_REND_H src/xProjectedCloud.h   src/xGSR_Renderer.h  )
 set(SRCLIST_REND_C src/xProjectedCloud.cpp src/xGSR_Renderer.cpp)

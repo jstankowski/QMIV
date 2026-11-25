@@ -21,7 +21,7 @@ namespace PMBB_NAMESPACE {
 const std::string_view xAppQMIVGSR::c_BannerString =
 R"PMBBRAWSTRING(
 =============================================================================
-QMIV-GS-renderer software v4.0-dev   [Gaussian-splat renderer/synthesizer]
+QMIV-GS-renderer software v4.0-rc1   [Gaussian-splat renderer/synthesizer]
 
 Copyright (c) 2020-2026, Poznan University of Technology, All rights reserved.
 
@@ -35,7 +35,7 @@ Authors: Jakub Stankowski, Błażej Szydełko, Adrian Dziembowski
 const std::string_view xAppQMIVGSR::c_HelpStringHead =
 R"PMBBRAWSTRING(
 =============================================================================
-QMIV-GS-renderer software v4.0-dev
+QMIV-GS-renderer software v4.0-rc1
 )PMBBRAWSTRING";
 
 const std::string_view xAppQMIVGSR::c_HelpStringGeneral =
@@ -45,9 +45,17 @@ usage::general --------------------------------------------------------------
  -cpf  CamParamsFile     Camera parameters file/directory
  -cpm  CamParamsFormat   Camera parameters format (optional, default=PLY) [PLY, COLMAP, INI]
  -cpt  CamNameTemplate   Camera name template (optional, only used when CamParamsFormat=INI, default="[CamIdStr]")
- -ptf  PoseTraceFile     CSV posetrace (X,Y,Z,Yaw,Pitch,Roll per row) (optional).
-                         If provided, switches the whole run to a posetrace fly-through - static camera list is ignored.
-                         Requires CamParamsFile. If longer than the cloud sequence, cloud frames are mirrored back and forth (ping-pong).
+ -ptf  PoseTraceFile     Pose trace (optional), one camera pose per frame, replaces the static cameras. Requires CamParamsFile.
+                         If longer than the cloud sequence, cloud frames are mirrored back and forth (ping-pong). Formats:
+                         1. CSV without a header, one pose per row: X,Y,Z,Yaw,Pitch,Roll (angles in degrees)
+                         2. CSV with a header (column names in any order), one pose per row:
+                              x,y,z + yaw,pitch,roll (degrees) or qw,qx,qy,qz (quaternion), optionally + fx,fy (focal length in pixels) or zoom (focal length multiplier)
+                         3. Viewpoints: first line = number of poses, then one pose per line, 11, 13 or 15 values separated by spaces:
+                              11 values: PosX PosY PosZ  TargetX TargetY TargetZ  UpX UpY UpZ  Fx Fy
+                              13 values: the 11 above + Width Height
+                              15 values: the 11 above + Cx Cy Width Height
+                              Pos = camera position, Target = point the camera looks at, Up = up vector, Fx Fy = focal length, Cx Cy = principal point (default: picture center),
+                              in pixels of a Width x Height picture (default: the rendered picture)
  -ps   PictureSize       Resolution of rendered image (WxH)
  -bd   BitDepth          Bit depth of rendered image (optional, default=8, up to 14)
  -sf   StartFrame        Start frame (optional, auto=-1, default=-1)
@@ -77,7 +85,7 @@ VerboseLevel:
 const std::string_view xAppQMIVGSR::c_HelpStringExample =
 R"PMBBRAWSTRING(-----------------------------------------------------------------------------
 Example:
-  AppGSR -i "cloud_{FrameIdx:04d}.ply" -cpf "cameras.cfg" -cpm INI -ps 1920x1080 -s "Render_{W}x{H}_V{ViewIdx:d}.yuv" -v 2
+  QMIV-GS-renderer -i "cloud_{FrameIdx:04d}.ply" -cpf "cameras.cfg" -cpm INI -ps 1920x1080 -s "Render_{W}x{H}_V{ViewIdx:d}.yuv" -v 2
 
 =============================================================================
 )PMBBRAWSTRING";
@@ -359,6 +367,16 @@ eAppRes xAppQMIVGSR::ceaseBuffs()
   if(m_WriteSynthYCbCr || m_ReorderWriteRGB) { m_PicTmpP.destroy(); }
   return eAppRes::Good;
 }
+std::string xAppQMIVGSR::formatWarnings()
+{
+  std::string Warnings = "";
+
+#if defined(X_PMBB_ARCH_AMD64) && !(X_SIMD_CAN_USE_AVX || X_SIMD_HAS_AVX512)
+  Warnings += "REPRODUCIBILITY WARNING: The Gaussian splating renderer uses FMA operations. The older (pre-AVX2) x86-64 architectures does not support FMA instructions. In current version of the software, rendering results can differ (it will be fixed in future releases).\n\n";
+#endif
+
+  return Warnings;
+}
 
 //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -376,7 +394,7 @@ void xAppQMIVGSR::destroyRendererProcessor()
 
 //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-eAppRes xAppQMIVGSR::xWriteSynthFrame(int32 OutSlotIdx, uint64* OutTicks)
+eAppRes xAppQMIVGSR::xWriteSynthFrame(int32 OutSlotIdx)
 {
   uint64 T = m_GatherTime ? xTSC() : 0;
 
@@ -410,9 +428,7 @@ eAppRes xAppQMIVGSR::xWriteSynthFrame(int32 OutSlotIdx, uint64* OutTicks)
   xSeqPic::tResult WriteResult = m_SeqPicSyn[OutSlotIdx]->writeFrame(PicToWrite);
   if(!WriteResult) { xErrMsg::printError(fmt::format("ERROR --> SynthFile write error {}", WriteResult.format())); return eAppRes::Error; }
 
-  const uint64 Ticks = xTSC() - T;
-  if(m_GatherTime) { m_TicksWriteSyn += Ticks; }
-  if(OutTicks) { *OutTicks = Ticks; }
+  if(m_GatherTime) { m_TicksWriteSyn += (xTSC() - T); }
   return eAppRes::Good;
 }
 eAppRes xAppQMIVGSR::xRenderWriteHashOne(const FVGS::xGaussianCloudI* Cloud, const GSR::tCamPar& Cam, int32 LogFrameIdx, int32 LogViewIdx, int32 OutSlotIdx)
@@ -438,14 +454,12 @@ eAppRes xAppQMIVGSR::xRenderWriteHashOne(const FVGS::xGaussianCloudI* Cloud, con
 
   return m_WriteSynth ? xWriteSynthFrame(OutSlotIdx) : eAppRes::Good;
 }
-xXXH128::tHash xAppQMIVGSR::xHashCloudFrame(const FVGS::xGaussianCloudI& Cloud, uint64* OutTicks)
+xXXH128::tHash xAppQMIVGSR::xHashCloudFrame(const FVGS::xGaussianCloudI& Cloud)
 {
   uint64 HashT = m_GatherTime ? xTSC() : 0;
   xXXH128::tHash Hash = CalcCloudHash(&Cloud);
   m_HashCloud.update(Hash.data(), Hash.size());
-  const uint64 Ticks = xTSC() - HashT;
-  if(m_GatherTime) { m_Ticks_HashCld += Ticks; }
-  if(OutTicks) { *OutTicks = Ticks; }
+  if(m_GatherTime) { m_Ticks_HashCld += (xTSC() - HashT); }
   return Hash;
 }
 eAppRes xAppQMIVGSR::xProcessStaticCams()
@@ -476,19 +490,20 @@ eAppRes xAppQMIVGSR::xProcessStaticCams()
 eAppRes xAppQMIVGSR::xProcessPoseTrace()
 {
   //cache all cloud frames
-  std::vector<std::unique_ptr<FVGS::xGaussianCloudI>> CloudCache(m_NumFrames);
-  for(int32 f = 0; f < m_NumFrames; f++)
-  {
-    CloudCache[f] = std::make_unique<FVGS::xGaussianCloudI>();
-    uint64 LoadT = m_GatherTime ? xTSC() : 0;
-    xSeqPic::tResult SeekResult = m_SeqPlyIn.seekFrame(m_StartFrame + f);
-    if(!SeekResult) { xErrMsg::printError(fmt::format("ERROR --> InputFile seek error (Frame={}) {}", f, SeekResult.format())); return eAppRes::Error; }
-    xSeqPic::tResult ReadResult = m_SeqPlyIn.readGC(CloudCache[f].get());
-    if(!ReadResult) { xErrMsg::printError(fmt::format("ERROR --> InputFile read error (Frame={}) {}", f, ReadResult.format())); return eAppRes::Error; }
-    if(m_GatherTime) { m_Ticks____Load += (xTSC() - LoadT); }
-    if(m_PrintDebug) { fmt::print("Reading cloud frame {}/{}\n", f + 1, m_NumFrames); }
+  m_CloudCache.create(m_NumFrames);
 
-    if(m_GatherHash) { xHashCloudFrame(*CloudCache[f]); }
+  uint64 LoadT = m_GatherTime ? xTSC() : 0;
+  xSeqPic::tResult SeekResult = m_SeqPlyIn.seekFrame(m_StartFrame);
+  if(!SeekResult) { xErrMsg::printError(fmt::format("ERROR --> InputFile seek error (Frame={}) {}", m_StartFrame, SeekResult.format())); return eAppRes::Error; }
+  xSeqPic::tResult ReadResult = m_CloudCache.load(&m_SeqPlyIn, m_InputFile, m_StartFrame, m_PrintDebug);
+  if(!ReadResult) { return eAppRes::Error; }
+  if(m_GatherTime) { m_Ticks____Load += (xTSC() - LoadT); }
+
+  if(m_GatherHash)
+  {
+    uint64 HashT = m_GatherTime ? xTSC() : 0;
+    m_CloudCache.hash(m_HashCloud);
+    if(m_GatherTime) { m_Ticks_HashCld += (xTSC() - HashT); }
   }
 
   const auto& VirtCamIdx = m_CamManager.getVirtCamIdx();
@@ -496,9 +511,11 @@ eAppRes xAppQMIVGSR::xProcessPoseTrace()
   {
     const int32 CloudFrameIdx = xMirrorFrameIdx(p, m_NumFrames);
     const GSR::tCamPar& Cam   = m_CamManager.getCamParams(VirtCamIdx[p]);
-    eAppRes Res = xRenderWriteHashOne(CloudCache[CloudFrameIdx].get(), Cam, p, 0, 0);
+    eAppRes Res = xRenderWriteHashOne(m_CloudCache.getCloud(CloudFrameIdx), Cam, p, 0, 0);
     if(Res != eAppRes::Good) { return Res; }
   }
+
+  m_CloudCache.destroy();
   return eAppRes::Good;
 }
 eAppRes xAppQMIVGSR::processAllFrames()

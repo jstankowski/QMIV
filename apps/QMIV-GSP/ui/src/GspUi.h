@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Dziembo
 SPDX-License-Identifier: BSD-3-Clause
 */
 #pragma once
-//GS-Player user interface: the window, the keyboard and mouse, the picture and the overlay. Plain types only (no PMBB types, no std containers): the application is compiled once per
+//QMIV-GS-player user interface: the window, the keyboard and mouse, the picture and the overlay. Plain types only (no PMBB types, no std containers): the application is compiled once per
 //microarchitecture level, this library once, and they meet only here.
 #include <cstdint>
 
@@ -68,7 +68,7 @@ namespace gsp {
 
     struct UiOptions
     {
-        const char* Title      = "GS-Player";
+        const char* Title      = "QMIV-GS-player";
         int         WinW       = 960, WinH = 540;
         float       Scale      = 1.0f;     // the size of the overlay
         bool        VSync      = true;

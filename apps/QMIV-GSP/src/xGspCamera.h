@@ -15,7 +15,7 @@ namespace PMBB_NAMESPACE {
 
     //===============================================================================================================================================================================================================
 
-    //the camera of GS-Player: the input views (the cameras of the camera parameters file), the poses of a posetrace and the free camera (flying with the keyboard and the mouse)
+    //the camera of QMIV-GS-player: the input views (the cameras of the camera parameters file), the poses of a posetrace and the free camera (flying with the keyboard and the mouse)
     //all cameras are kept in their own resolution; build() makes the camera for the picture size of the window (the vertical size scales the intrinsics: square pixels, the picture of a window of
     //another proportions shows more or less of the scene at the sides)
     class xGspCamera

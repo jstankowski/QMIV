@@ -5,18 +5,18 @@
 */
 #pragma once
 #include "xCommonDefGSR.h"
-#include "xGSR_RasterizerCmn.h"
+#include "xProjectedCloud.h"
 
 namespace PMBB_NAMESPACE::GSR {
 
 //===============================================================================================================================================================================================================
 
-class xRasterizerSTD : public xRasterizerCmn
+class xRasterizerSTD
 {
 public:
-  static void RasterizeTile(xPicP*   DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY);
+  static void RasterizeTile(xPicP*   DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY, tTileBuff* restrict TileBuff);
 
-  static void RasterizePic (tRstBuf* DstPic,                const xProjectedCloud& Projected                                                     );
+  static void RasterizePic (tRstBuf* DstPic,                const xProjectedCloud& Projected);
 };
 
 //===============================================================================================================================================================================================================

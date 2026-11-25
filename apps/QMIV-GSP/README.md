@@ -1,4 +1,4 @@
-# GS-Player
+# QMIV-GS-player
 
 Real-time viewer of Gaussian-splat clouds on the renderer of QMIV-GS (the same code: what is shown is what the metrics are calculated on).
 
@@ -9,11 +9,11 @@ Nothing is written to the disk (except the screenshot, the recorded flight and t
 
 ## Build
 
-GS-Player is optional and has two dependencies that no other application uses: SDL3 (window, keyboard, mouse, texture) and Dear ImGui (the overlay). Both are fetched from GitHub while CMake configures
+QMIV-GS-player is optional and has two dependencies that no other application uses: SDL3 (window, keyboard, mouse, texture) and Dear ImGui (the overlay). Both are fetched from GitHub while CMake configures
 (`cmake/gsplayer.cmake`, as `fmt`) and linked statically.
 
     cmake -S . -B build -DPMBB_BUILD_GS_PLAYER=ON
-    cmake --build build --config Release --target GS-Player
+    cmake --build build --config Release --target QMIV-GS-player
 
 On Linux SDL3 needs the development packages of the video backends it should use (X11 or Wayland, e.g. `libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev`),
 without them it is built with the dummy video driver only (the window tests below still run).
@@ -23,8 +23,8 @@ They meet in `ui/src/GspUi.h` (plain types only).
 
 ## Usage
 
-    GS-Player -i0 cloud_{FrameIdx:04d}.ply -cpf cameras -cpm COLMAP
-    GS-Player -i0 test_{FrameIdx:04d}.ply -i1 ref_{FrameIdx:04d}.ply -cpf cameras -cpm COLMAP -ml "PSNR,SSIM,IVPSNR"
+    QMIV-GS-player -i0 cloud_{FrameIdx:04d}.ply -cpf cameras -cpm COLMAP
+    QMIV-GS-player -i0 test_{FrameIdx:04d}.ply -i1 ref_{FrameIdx:04d}.ply -cpf cameras -cpm COLMAP -ml "PSNR,SSIM,IVPSNR"
 
 `-ps` is the size of one picture (default 960x540: one cloud 960x540, two clouds 1920x540); the render follows the window when it is resized (the vertical size scales the camera, pixels stay square).
 No arguments (or a wrong option) print all the options. The metrics are the ones of QMIV-GS (`-ml`, default `PSNR, SSIM`; `-mdom YCbCr|RGB|Both`, default the integer BT.709 YCbCr; `-sr -unc -ssm -ssb -sss -ssw`).
@@ -35,7 +35,7 @@ The IV-metrics and the others that cost more than a render are calculated as oft
 * **F1 free flight**, along the axes of the camera you look from: A D left / right, W S up / down, E Q forward / back (into the picture / out of it), Z X roll, hold the right mouse button and move the mouse to look, the wheel changes the speed (Shift faster, Ctrl slower),
   Home goes back to the pose of the current input view. The speed starts at 0.3 of the median depth of the scene (seen from the first view) per second.
 * **F2 input views**: the cameras of the camera parameters file (the views QMIV-GS renders), scaled to the window; Left / Right.
-* **R**: records the free flight to `gsplayer_path.csv` (`-rec`), a posetrace that QMIV-GS, AppGSR and this player (`-pt`) read; R again stops.
+* **R**: records the free flight to `gsplayer_path.csv` (`-rec`), a posetrace that QMIV-GS, QMIV-GS-renderer and this player (`-pt`) read; R again stops.
 
 ### Playback
 

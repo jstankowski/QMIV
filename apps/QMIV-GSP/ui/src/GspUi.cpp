@@ -329,8 +329,8 @@ namespace gsp {
                 case SDLK_F12:    Hst.onCommand(CmdScreenshot, 0); break;
                 case SDLK_M:      Hst.onCommand(CmdCycleMetric, 0); break;
                 case SDLK_O:      Hst.onCommand(CmdLoop, 0); break;
-                case SDLK_K:      ToggleSub(Sb.Diff, "GS-Player: difference A - B"); break;
-                case SDLK_L:      ToggleSub(Sb.Cmp, "GS-Player: A | B"); break;
+                case SDLK_K:      ToggleSub(Sb.Diff, "QMIV-GS-player: difference A - B"); break;
+                case SDLK_L:      ToggleSub(Sb.Cmp, "QMIV-GS-player: A | B"); break;
                 case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: Hst.onCommand(CmdPlaySpeed, +1); break;
                 case SDLK_MINUS: case SDLK_KP_MINUS:                 Hst.onCommand(CmdPlaySpeed, -1); break;
                 case SDLK_TAB:      U.ShowHud = !U.ShowHud; break;

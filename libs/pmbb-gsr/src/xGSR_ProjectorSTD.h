@@ -33,13 +33,10 @@ public:
   static constexpr tFlt C3_6  = (tFlt)-0.5900435899266435 ;
   
 public:
-  static void ProjectRng(xProjectedCloud* Projected, uint8* ValidMask, const tGaussP* Cloud, const tCamPar& CamParams, int32V2 PicSize, int32 BegIdx, int32 EndIdx);
   static void ProjectRng(xProjectedCloud* Projected, uint8* ValidMask, const tGaussI* Cloud, const tCamPar& CamParams, int32V2 PicSize, int32 BegIdx, int32 EndIdx);
 
-  static tFltV3 xEvalSphericalHarmonics(const tGaussP* Cloud, int32 SplatIdx, flt32V3 ViewDir); // Evaluates spherical harmonics at the given view direction. Falls back to DC-only when SphHarmDegree == 0.
   static tFltV3 xEvalSphericalHarmonics(const tGaussI* Cloud, int32 SplatIdx, flt32V3 ViewDir); // Evaluates spherical harmonics at the given view direction. Falls back to DC-only when SphHarmDegree == 0.
   
-  static tFltV3 xEvaluateAtDirection(tFlt vx, tFlt vy, tFlt vz, const tFlt* SH_R, const tFlt* SH_G, const tFlt* SH_B);
   static tFltV3 xEvaluateAtDirection(tFlt ViewDirX, tFlt ViewDirY, tFlt ViewDirZ, int32 SphHarmDegree, const tFlt* DC_RGB, const tFlt* SH_R, const tFlt* SH_G, const tFlt* SH_B);
 };
 

@@ -76,7 +76,7 @@ namespace PMBB_NAMESPACE {
         for(int32 i = 0; i < (int32)m_Slots.size(); i++) { if(m_Slots[(size_t)i].Frame == Frame && m_Slots[(size_t)i].State != Free) { return i; } }
         return NOT_VALID;
     }
-    //the frame of every cloud read into the slot (the splats in parallel ranges, as xLoadCloud of AppGSR)
+    //the frame of every cloud read into the slot (the splats in parallel ranges)
     bool xGspCache::xLoadInto(xSlot& Slot, int32 Frame)
     {
         for(int32 c = 0; c < m_NumClouds; c++)

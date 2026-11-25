@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15 FATAL_ERROR)
+﻿cmake_minimum_required(VERSION 3.15 FATAL_ERROR)
 set(PROJECT_NAME "QMIV")
 project(${PROJECT_NAME} CXX)
 
@@ -267,13 +267,13 @@ add_subdirectory(apps/QMIV-GS    QMIV-GS   )
 add_subdirectory(apps/QMIV-GSR   QMIV-GSR  )
 
 #=========================================================================================================================================
-# apps - QMIV-GS-Player
+# apps - QMIV-GS-player
 #=========================================================================================================================================
-set(PMBB_BUILD_GS_PLAYER FALSE CACHE BOOL "Build QMIV-GS-Player (real-time viewer, fetches SDL3 and Dear ImGui)")
+set(PMBB_BUILD_GS_PLAYER FALSE CACHE BOOL "Build QMIV-GS-player (real-time viewer, fetches SDL3 and Dear ImGui)")
 message(STATUS "PMBB_BUILD_GS_PLAYER     = ${PMBB_BUILD_GS_PLAYER}")
 if(PMBB_BUILD_GS_PLAYER)
   include(cmake/gsplayer.cmake)
-  add_subdirectory(apps/QMIV-GS-Player  QMIV-GS-Player )
+  add_subdirectory(apps/QMIV-GSP  QMIV-GSP )
 endif()
 
 #=========================================================================================================================================

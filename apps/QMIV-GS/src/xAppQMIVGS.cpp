@@ -22,7 +22,7 @@ namespace PMBB_NAMESPACE {
 const std::string_view xAppQMIVGS::c_BannerString =
 R"PMBBRAWSTRING(
 =============================================================================
-QMIV-GS software v4.0-dev   [Quality Merics for Immersive Video - Gaussian Splatting]
+QMIV-GS software v4.0-rc1  [Quality Merics for Immersive Video - Gaussian Splatting]
 
 Copyright (c) 2020-2026, Poznan University of Technology, All rights reserved.
 
@@ -36,7 +36,7 @@ Authors: Jakub Stankowski, Błażej Szydełko, Adrian Dziembowski
 const std::string_view xAppQMIVGS::c_HelpStringHead =
 R"PMBBRAWSTRING(
 =============================================================================
-QMIV-GS software v4.0-dev
+QMIV-GS software v4.0-rc1
 )PMBBRAWSTRING";
 
 const std::string_view xAppQMIVGS::c_HelpStringGeneral =
@@ -60,9 +60,17 @@ usage::general --------------------------------------------------------------
  -css  ColorSpaceFileS    Color space of synth output (optional, default=YCbCr)
                           [RGB, BGR, GBR, YCbCr_BT601, YCbCr_SMPTE170M, YCbCr_BT709, YCbCr_SMPTE240M, YCbCr_BT2020]
  -cfs  ChromaFormatFileS  Chroma format for render output (optional, default=420) [400, 420, 422, 444]
- -ptf  PoseTraceFile      CSV posetrace (X,Y,Z,Yaw,Pitch,Roll per row) (optional).
-                          The metrics are calculated per pose (test vs reference render of the pose). Requires CamParamsFile.
-                          If longer than the cloud sequence, cloud frames are mirrored back and forth (ping-pong).
+ -ptf  PoseTraceFile      Pose trace (optional), one camera pose per frame, the metrics are calculated per pose. Requires CamParamsFile.
+                          If longer than the cloud sequence, cloud frames are mirrored back and forth (ping-pong). Formats:
+                          1. CSV without a header, one pose per row: X,Y,Z,Yaw,Pitch,Roll (angles in degrees)
+                          2. CSV with a header (column names in any order), one pose per row:
+                               x,y,z + yaw,pitch,roll (degrees) or qw,qx,qy,qz (quaternion), optionally + fx,fy (focal length in pixels) or zoom (focal length multiplier)
+                          3. Viewpoints: first line = number of poses, then one pose per line, 11, 13 or 15 values separated by spaces:
+                               11 values: PosX PosY PosZ  TargetX TargetY TargetZ  UpX UpY UpZ  Fx Fy
+                               13 values: the 11 above + Width Height
+                               15 values: the 11 above + Cx Cy Width Height
+                               Pos = camera position, Target = point the camera looks at, Up = up vector, Fx Fy = focal length, Cx Cy = principal point (default: picture center),
+                               in pixels of a Width x Height picture (default: the rendered picture)
 )PMBBRAWSTRING";
 
 const std::string_view xAppQMIVGS::c_HelpStringMask =
@@ -325,6 +333,18 @@ eAppRes xAppQMIVGS::validateInputFiles()
 {
   QMAU_TRACE(2, "");
   return eAppRes::Good;
+}
+std::string xAppQMIVGS::formatWarnings()
+{ 
+  std::string Warnings = "";
+
+  Warnings += formatWarningsCmn();
+
+#if defined(X_PMBB_ARCH_AMD64) && !(X_SIMD_CAN_USE_AVX || X_SIMD_HAS_AVX512)
+  Warnings += "REPRODUCIBILITY WARNING: The Gaussian splating renderer uses FMA operations. The older (pre-AVX2) x86-64 architectures does not support FMA instructions. In current version of the software, rendering results can differ (it will be fixed in future releases).\n\n";
+#endif
+
+  return Warnings;
 }
 
 //---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -614,7 +634,7 @@ eAppRes xAppQMIVGS::processPoseTraces()
     for(int32 i = 0; i < c_NumPics; i++)
     {
       if(m_DebugDump) { m_Renderer->preRenderDetailedStats(p, NOT_VALID, i); }
-      m_Renderer->renderFrame(&m_PicInP[i], nullptr, Clouds[i], Cam);
+      m_Renderer->renderFrame(&m_PicInP[i], m_PlnMskSyn[i], Clouds[i], Cam);
       if(m_DebugDump) { m_Renderer->postRenderDetailedStats(); }
     }
 

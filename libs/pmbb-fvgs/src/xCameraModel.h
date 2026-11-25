@@ -78,8 +78,8 @@ public:
   {
     m_E[0][0] *= ScalingFactorXY.getX(); //fx
     m_E[1][1] *= ScalingFactorXY.getY(); //fy
-    m_E[2][0] *= ScalingFactorXY.getX(); //cx
-    m_E[2][1] *= ScalingFactorXY.getY(); //cy
+    m_E[0][2] *= ScalingFactorXY.getX(); //cx
+    m_E[1][2] *= ScalingFactorXY.getY(); //cy
   }
 
 public:

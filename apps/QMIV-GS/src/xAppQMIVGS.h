@@ -112,7 +112,7 @@ public:
   bool    readConfiguration  ();
   tStr    formatConfiguration();
   eAppRes validateInputFiles ();
-  std::string formatWarnings      () { return formatWarningsCmn(); }
+  tStr    formatWarnings     ();
 
   virtual int32 determinePreferredNumThreads() final { return m_HardwareConcurency; };
   virtual int32 determineMaxNumTasks        () final;

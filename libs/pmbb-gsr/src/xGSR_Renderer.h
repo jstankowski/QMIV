@@ -45,11 +45,12 @@ public:
   void renderFrame(xPicP* DstPic, tPicM* DstMsk, const tGaussI* Cloud, const tCamPar& CamParams); //DstMsk may be nullpth if alpha mask is not needed
 
 protected:
-  int32V2        m_PicSize     = { NOT_VALID, NOT_VALID };
-  int32          m_NumTilesX   = NOT_VALID;
-  int32          m_NumTilesY   = NOT_VALID;
-  int32          m_NumTiles    = NOT_VALID;
-  tTileSplatIdxM m_Tiles; // [NumTilesX * NumTilesY]
+  int32V2        m_PicSize   = { NOT_VALID, NOT_VALID };
+  int32          m_NumTilesX = NOT_VALID;
+  int32          m_NumTilesY = NOT_VALID;
+  int32          m_NumTiles  = NOT_VALID;
+  tTileSplatIdxM m_Tiles    ; // [NumTilesX * NumTilesY]
+  tTileBuffPV    m_TileBuffs; //preallocated tile buffers for each thread
 
   const tGaussI*  m_Cloud = nullptr;
   tCamPar         m_CamParams;

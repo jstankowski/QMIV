@@ -2,7 +2,7 @@
 SPDX-FileCopyrightText: 2026 Dziembo
 SPDX-License-Identifier: BSD-3-Clause
 */
-#include "xAppGSPlayer.h"
+#include "xAppQMIVGSP.h"
 #include "xErrMsg.h"
 #include "xPicHash.h"
 #include "xColorSpace.h"
@@ -30,14 +30,14 @@ namespace PMBB_NAMESPACE {
     //the values of a metric of the last calculation are protected in xMetricStat (the application reads them from the file at the end): a view of the same object that makes them public
     struct xMetricStatPeek : public xMetricStat { public: using xMetricStat::getValPic; using xMetricStat::getValCmp; };
 
-    const std::string_view xAppGSPlayer::c_BannerString =
-        R"PMBBRAWSTRING(GS-Player - real-time viewer of Gaussian-splat clouds (PMBB, QMIV-GS renderer))PMBBRAWSTRING";
-    const std::string_view xAppGSPlayer::c_HelpStringHead =
+    const std::string_view xAppQMIVGSP::c_BannerString =
+        R"PMBBRAWSTRING(QMIV-GS-player - real-time viewer of Gaussian-splat clouds (PMBB, QMIV-GS renderer))PMBBRAWSTRING";
+    const std::string_view xAppQMIVGSP::c_HelpStringHead =
         R"PMBBRAWSTRING(
-usage: GS-Player -i0 <cloud0> [-i1 <cloud1>] -cpf <cameras> [options]
+usage: QMIV-GS-player -i0 <cloud0> [-i1 <cloud1>] -cpf <cameras> [options]
   one cloud: the render of the cloud in a window; two clouds: side by side, with the quality metrics of the renders calculated on the fly
 )PMBBRAWSTRING";
-    const std::string_view xAppGSPlayer::c_HelpStringGeneral =
+    const std::string_view xAppQMIVGSP::c_HelpStringGeneral =
         R"PMBBRAWSTRING(
 usage::general --------------------------------------------------------------
  -i0   InputFile0         File path - gaussian splat, fmtlib pattern with {FrameIdx} token (a file without the token is a still scene)
@@ -54,7 +54,6 @@ usage::general --------------------------------------------------------------
  -mem  MemoryFraction     Fraction of the physical memory the frames read ahead may take (optional, default=0.5)
  -loop Loop               Start the playback again after the last frame (optional, default=1)
  -mfps MaxFps             Limit of the render rate (optional, default=60)
- -sap  SynthAlphaCap      Cap of the effective alpha of a splat (optional, default=1)
  -mode StartMode          The camera mode at the start: 0 = free flight, 1 = input views (optional, default=0)
  -rec  RecordFile         File of the recorded flight (CSV, as PoseTraceFile) (optional, default=gsplayer_path.csv)
  -uis  UiScale            Size of the overlay (optional, default=1.0)
@@ -73,14 +72,14 @@ usage::software_operation ---------------------------------------------------
  -nth  NumberOfThreads    Number of worker threads (optional, default=-2 = all hardware threads, -1 = all)
  -v    VerboseLevel       Verbose level (optional, default=1)
 )PMBBRAWSTRING";
-    const std::string_view xAppGSPlayer::c_HelpStringKeys =
+    const std::string_view xAppQMIVGSP::c_HelpStringKeys =
         R"PMBBRAWSTRING(
 keys (along the axes of the camera): A D left / right, W S up / down, E Q forward / back, Z X roll, right mouse button look, wheel speed (Shift / Ctrl faster / slower), Home reset the camera
       F1 free flight, F2 input views (Left / Right), Space play / pause, , . step, + - playback rate, L loop
       R record the flight to a file, F12 screenshot, M metric of the plot, H overlay on / off, F5 help, Esc quit
 )PMBBRAWSTRING";
 
-    std::string xAppGSPlayer::formatHelp()
+    std::string xAppQMIVGSP::formatHelp()
     {
         std::string Result;
         Result += c_HelpStringHead; Result += c_HelpStringGeneral; Result += c_HelpStringKeys;
@@ -91,7 +90,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     // configuration
     //===============================================================================================================================================================================================================
 
-    void xAppGSPlayer::registerCmdParams()
+    void xAppQMIVGSP::registerCmdParams()
     {
         registerCmdParamsDispatch(); //dispatcher params to be ignored
         m_CfgParser.addCmdParm("i0"   , "InputFile0"    , "", "InputFile0"    );
@@ -108,7 +107,6 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_CfgParser.addCmdParm("mem"  , "MemoryFraction", "", "MemoryFraction");
         m_CfgParser.addCmdParm("loop" , "Loop"          , "", "Loop"          );
         m_CfgParser.addCmdParm("mfps" , "MaxFps"        , "", "MaxFps"        );
-        m_CfgParser.addCmdParm("sap"  , "SynthAlphaCap" , "", "SynthAlphaCap" );
         m_CfgParser.addCmdParm("mode" , "StartMode"     , "", "StartMode"     );
         m_CfgParser.addCmdParm("rec"  , "RecordFile"    , "", "RecordFile"    );
         m_CfgParser.addCmdParm("uis"  , "UiScale"       , "", "UiScale"       );
@@ -124,7 +122,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         registerCmdParamsSSIM();
         registerCmdParamsValOp();
     }
-    bool xAppGSPlayer::readConfiguration()
+    bool xAppQMIVGSP::readConfiguration()
     {
         bool Correct = true;
         m_InputFile[0] = m_CfgParser.getParam1stArg("InputFile0", std::string(""));
@@ -150,7 +148,6 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_MemFraction      = m_CfgParser.getParam1stArg("MemoryFraction", 0.5);
         m_Loop             = m_CfgParser.getParam1stArg("Loop", 1) != 0;
         m_MaxFps           = xMax(1, (int32)m_CfgParser.getParam1stArg("MaxFps", 60));
-        m_SynthAlphaCap    = m_CfgParser.getParam1stArg("SynthAlphaCap", 1);
         m_StartMode        = m_CfgParser.getParam1stArg("StartMode", 0);
         m_StartModeGiven   = m_CfgParser.findParam("StartMode");
         m_RecordPath       = m_CfgParser.getParam1stArg("RecordFile", std::string("gsplayer_path.csv"));
@@ -188,7 +185,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_NumViews = 1; m_NumFrames = 1;
         return Correct;
     }
-    std::string xAppGSPlayer::formatConfiguration()
+    std::string xAppQMIVGSP::formatConfiguration()
     {
         std::string C;
         C += "Run-time configuration:\n";
@@ -205,7 +202,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         C += fmt::format("NumberOfThreads   = {}\n", m_NumberOfThreads);
         return C;
     }
-    eAppRes xAppGSPlayer::validateInputFiles()
+    eAppRes xAppQMIVGSP::validateInputFiles()
     {
         //the cameras in their own resolution (a camera file without the size gets the picture size)
         if(!m_CamManager.loadRealCams(m_CamParamsFormat, m_CamParamsFile, m_CamNameTemplate, m_PictureSize))
@@ -221,7 +218,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_Camera.setMode(m_StartMode);
         return eAppRes::Good;
     }
-    int32 xAppGSPlayer::determineMaxNumTasks()
+    int32 xAppQMIVGSP::determineMaxNumTasks()
     {
         const int32 NumTiles = GSR::calcNumTiles(int32V2(8192, 8192)); //the window can be resized up to this
         return xMax(4096, 8192, NumTiles);
@@ -231,7 +228,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     // setup
     //===============================================================================================================================================================================================================
 
-    int64 xAppGSPlayer::xGetFreeMemory(int64* Total)
+    int64 xAppQMIVGSP::xGetFreeMemory(int64* Total)
     {
         #if defined(_WIN32)
         MEMORYSTATUSEX St; St.dwLength = sizeof(St);
@@ -243,40 +240,35 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         if(Total) { *Total = 0; }
         return 0;
     }
-    void xAppGSPlayer::xSetupBuffers()
+    void xAppQMIVGSP::xSetupBuffers()
     {
         for(int32 i = 0; i < c_NumPics; i++) { if(i == 0 || m_Sbs) { m_PicInP[i].create(m_PictureSize, m_BitDepth, m_PicMargin); m_PicInP[i].clear(); } }
-        if(m_Sbs && m_UsePicI) { for(int32 i = 0; i < c_NumPics; i++) { m_PicInI[i].create(m_PictureSize, m_BitDepth, m_PicMargin); } }
         if(m_Sbs && m_CalcSCP)
         {
             for(int32 i = 0; i < c_NumPics; i++) { m_PicSCP[i].create(m_PictureSize, m_BitDepth, m_PicMargin); }
-            if(m_UsePicI) { for(int32 i = 0; i < c_NumPics; i++) { m_PicSCI[i].create(m_PictureSize, m_BitDepth, m_PicMargin); } }
         }
     }
-    void xAppGSPlayer::xCeaseBuffers()
+    void xAppQMIVGSP::xCeaseBuffers()
     {
         for(int32 i = 0; i < c_NumPics; i++) { if(i == 0 || m_Sbs) { m_PicInP[i].destroy(); } }
-        if(m_Sbs && m_UsePicI) { for(int32 i = 0; i < c_NumPics; i++) { m_PicInI[i].destroy(); } }
         if(m_Sbs && m_CalcSCP)
         {
             for(int32 i = 0; i < c_NumPics; i++) { m_PicSCP[i].destroy(); }
-            if(m_UsePicI) { for(int32 i = 0; i < c_NumPics; i++) { m_PicSCI[i].destroy(); } }
         }
     }
-    void xAppGSPlayer::xCreateRenderer()
+    void xAppQMIVGSP::xCreateRenderer()
     {
         m_Renderer = new GSR::xRenderer();
         m_Renderer->create(m_PictureSize, m_ThreadPool);
-        m_Renderer->setCapEffAlpha(m_SynthAlphaCap != 0);
         m_MaxSplatsReserved = 0;
         if(m_Sbs) { createMetricProcessors(); }
     }
-    void xAppGSPlayer::xDestroyRenderer()
+    void xAppQMIVGSP::xDestroyRenderer()
     {
         if(m_Sbs) { destroyMetricProcessors(); }
         if(m_Renderer) { m_Renderer->destroy(); delete m_Renderer; m_Renderer = nullptr; }
     }
-    void xAppGSPlayer::xInitMetricStorage()
+    void xAppQMIVGSP::xInitMetricStorage()
     {
         m_MetricVals.clear();
         for(int32 m = 0; m < c_MetricsNum; m++)
@@ -293,7 +285,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
             }
         }
     }
-    eAppRes xAppGSPlayer::setupAll()
+    eAppRes xAppQMIVGSP::setupAll()
     {
         //multithreading: the pool of the renderer, the metrics and the loader
         m_HardwareConcurency = std::thread::hardware_concurrency();
@@ -321,7 +313,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_T = 0.0; m_FpsStamp = std::chrono::steady_clock::now();
         return eAppRes::Good;
     }
-    void xAppGSPlayer::ceaseAll()
+    void xAppQMIVGSP::ceaseAll()
     {
         { std::lock_guard<std::mutex> Lk(m_Mx); m_Quit = true; }
         m_Cv.notify_all();
@@ -337,16 +329,16 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     // the timeline
     //===============================================================================================================================================================================================================
 
-    int32 xAppGSPlayer::xTimelineLength() const
+    int32 xAppQMIVGSP::xTimelineLength() const
     {
         return xMax(1, m_NumFramesTotal);
     }
-    int32 xAppGSPlayer::xFrameOfT(double T) const
+    int32 xAppQMIVGSP::xFrameOfT(double T) const
     {
         const int32 F = (int32)std::floor(T);
         return xMax(0, std::min(F, m_NumFramesTotal - 1));
     }
-    void xAppGSPlayer::xPrefetch() //m_Mx held
+    void xAppQMIVGSP::xPrefetch() //m_Mx held
     {
         std::vector<int32> W; const int32 L = xTimelineLength();
         const int32 N = std::min(m_Cache.getNumSlots(), m_NumAhead + 1);
@@ -359,7 +351,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         }
         m_Cache.setWanted(W);
     }
-    void xAppGSPlayer::xSetMsg(const std::string& Msg, int32 Ms)
+    void xAppQMIVGSP::xSetMsg(const std::string& Msg, int32 Ms)
     {
         m_Msg = Msg; m_MsgUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(Ms);
     }
@@ -368,7 +360,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     // the metrics of the pair (the code of QMIV-GS calcMetrics for the clouds of one view)
     //===============================================================================================================================================================================================================
 
-    void xAppGSPlayer::xSetProcessorsCmpWeights(const int32V4& CmpWeightsSearch, const int32V4& CmpWeightsAverage)
+    void xAppQMIVGSP::xSetProcessorsCmpWeights(const int32V4& CmpWeightsSearch, const int32V4& CmpWeightsAverage)
     {
         m_CmpWeightsSearch  = CmpWeightsSearch ;
         m_CmpWeightsAverage = CmpWeightsAverage;
@@ -399,11 +391,11 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         TPI.executeStoredTasks();
         for(int32 c = 0; c < NumCmps; c++) { bool All = true; for(int32 b = 0; b < NumBands; b++) { All = All && Eq[(size_t)c * NumBands + b] != 0; } Exact[c] = All; }
     }
-    void xAppGSPlayer::xPreprocessRGB()
+    void xAppQMIVGSP::xPreprocessRGB()
     {
         xEqualCmpsParallelPl(m_TPI, m_PicInP[0], m_PicInP[1], m_ExactCmps);
     }
-    void xAppGSPlayer::xPreprocessYCbCr()
+    void xAppQMIVGSP::xPreprocessYCbCr()
     {
         const eClrSpcLC ColorSpace = xClrSpcAppToClrSpc(eClrSpcApp::YCbCr_BT709);
         const int32 Height = m_PicInP[0].getHeight(), NumBands = xNumBandsPl(m_TPI, c_NumPics, Height);
@@ -424,7 +416,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_TPI.executeStoredTasks();
         xEqualCmpsParallelPl(m_TPI, m_PicInP[0], m_PicInP[1], m_ExactCmps);
     }
-    void xAppGSPlayer::xStoreMetric(int32 Metric, eClrSpcMtr ClrSpc)
+    void xAppQMIVGSP::xStoreMetric(int32 Metric, eClrSpcMtr ClrSpc)
     {
         for(xMetricVal& V : m_MetricVals)
         {
@@ -436,7 +428,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
             V.Hist.push_back((float)V.Pic); if((int32)V.Hist.size() > gsp::MaxPlot) { V.Hist.erase(V.Hist.begin()); }
         }
     }
-    void xAppGSPlayer::xCalcMetricsDomain(eClrSpcMtr ClrSpc)
+    void xAppQMIVGSP::xCalcMetricsDomain(eClrSpcMtr ClrSpc)
     {
         constexpr int32 F = 0, V = 0;
         if(m_CalcGCD) { calcFrameGCD(F, V); }
@@ -452,20 +444,20 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         if(getCalcMetric(eMetric::IVMSSSIM)) { calcFrameIVMSSSIM(F, V, ClrSpc); xStoreMetric((int32)eMetric::IVMSSSIM, ClrSpc); }
         if(getCalcMetric(eMetric::PVD     )) { calcFrame_____PVD(F, V, ClrSpc); xStoreMetric((int32)eMetric::PVD     , ClrSpc); }
     }
-    void xAppGSPlayer::xEvalMetrics()
+    void xAppQMIVGSP::xEvalMetrics()
     {
         const auto T0 = std::chrono::steady_clock::now();
         addStructSimMargs(0); //(the name of the QMIV-GS step) extends the margins of the pictures, which the IV-metrics and SSIM search
         if(m_DomainRGB)
         {
             xSetProcessorsCmpWeights(m_CmpWeightsSearchRGB, m_CmpWeightsAverageRGB);
-            xPreprocessRGB(); rearrangePictures(0);
+            xPreprocessRGB();
             xCalcMetricsDomain(eClrSpcMtr::RGB);
         }
         if(m_DomainYCbCr)
         {
             xSetProcessorsCmpWeights(m_CmpWeightsSearchYCbCr, m_CmpWeightsAverageYCbCr);
-            xPreprocessYCbCr(); rearrangePictures(0);
+            xPreprocessYCbCr();
             xCalcMetricsDomain(eClrSpcMtr::YCbCr);
         }
         m_MetricMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T0).count();
@@ -476,7 +468,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     //===============================================================================================================================================================================================================
 
     //renders the pair (or the cloud) of the slot with the camera into m_PicInP and converts the pictures side by side to RGB8
-    bool xAppGSPlayer::xRenderOnce(const GSR::tCamPar& Cam, xGspCache::xSlot* Slot, std::vector<uint8_t>& Out, int32& OutW, int32& OutH)
+    bool xAppQMIVGSP::xRenderOnce(const GSR::tCamPar& Cam, xGspCache::xSlot* Slot, std::vector<uint8_t>& Out, int32& OutW, int32& OutH)
     {
         const int32 NumClouds = m_Sbs ? 2 : 1;
         for(int32 c = 0; c < NumClouds; c++)
@@ -501,7 +493,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         }
         return true;
     }
-    void xAppGSPlayer::xHandleCommands() //m_Mx held
+    void xAppQMIVGSP::xHandleCommands() //m_Mx held
     {
         static const double c_Rates[] = { 1, 2, 5, 10, 15, 24, 25, 30, 48, 50, 60, 90, 120 };
         while(!m_Cmds.empty())
@@ -542,7 +534,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
             }
         }
     }
-    void xAppGSPlayer::xSaveRecordedPath() //m_Mx held
+    void xAppQMIVGSP::xSaveRecordedPath() //m_Mx held
     {
         if(m_RecPoses.empty()) { xSetMsg("nothing recorded"); return; }
         FILE* F = std::fopen(m_RecordPath.c_str(), "w");
@@ -552,7 +544,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         std::fclose(F);
         xSetMsg(fmt::format("path saved: {} ({} poses)", m_RecordPath, (int32)m_RecPoses.size()), 4000);
     }
-    void xAppGSPlayer::xApplyWindowSize()
+    void xAppQMIVGSP::xApplyWindowSize()
     {
         //the picture size from the window (stable for a moment): the renderer and the buffers are made again
         int32 W, H; bool Stable;
@@ -567,7 +559,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         xSetupBuffers(); xCreateRenderer();
         { std::lock_guard<std::mutex> Lk(m_Mx); m_Dirty = true; }
     }
-    void xAppGSPlayer::xRenderLoop()
+    void xAppQMIVGSP::xRenderLoop()
     {
         using Clk = std::chrono::steady_clock;
         auto Last = Clk::now(); int32 Iter = 0; bool FirstDone = false;
@@ -661,7 +653,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     // the window (its thread)
     //===============================================================================================================================================================================================================
 
-    void xAppGSPlayer::xParseScript(const std::string& S)
+    void xAppQMIVGSP::xParseScript(const std::string& S)
     {
         auto Split = [](const std::string& Str, char Sep) { std::vector<std::string> V; size_t B = 0; while(true) { const size_t E = Str.find(Sep, B); V.push_back(Str.substr(B, E == std::string::npos ? E : E - B)); if(E == std::string::npos) { break; } B = E + 1; } return V; };
         static const struct { const char* Name; int32 Cmd; } c_Names[] = { { "toggle", gsp::CmdTogglePlay }, { "stepf", gsp::CmdStepFwd }, { "stepb", gsp::CmdStepBack }, { "seek", gsp::CmdSeek }, { "next", gsp::CmdNextView }, { "prev", gsp::CmdPrevView },
@@ -681,7 +673,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         }
         std::stable_sort(m_Script.begin(), m_Script.end(), [](const xScriptStep& A, const xScriptStep& B) { return A.Ms < B.Ms; });
     }
-    void xAppGSPlayer::xRunScript()
+    void xAppQMIVGSP::xRunScript()
     {
         if(m_Script.empty()) { return; }
         if(!m_ScriptStarted) { m_ScriptStarted = true; m_ScriptT0 = std::chrono::steady_clock::now(); }
@@ -693,7 +685,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         }
     }
 
-    bool xAppGSPlayer::uiPollFrame(gsp::Frame& F)
+    bool xAppQMIVGSP::uiPollFrame(gsp::Frame& F)
     {
         std::unique_lock<std::mutex> Lk(m_OutMx);
         if(m_OutId == m_OutPolled || m_OutW == 0) { return false; }
@@ -702,27 +694,27 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_OutLock = std::move(Lk);
         return true;
     }
-    void xAppGSPlayer::uiReleaseFrame()
+    void xAppQMIVGSP::uiReleaseFrame()
     {
         if(m_OutLock.owns_lock()) { m_OutLock.unlock(); }
     }
-    void xAppGSPlayer::uiInput(const gsp::Input& In)
+    void xAppQMIVGSP::uiInput(const gsp::Input& In)
     {
         std::lock_guard<std::mutex> Lk(m_Mx);
         if(m_Camera.update(In)) { m_Dirty = true; m_Cv.notify_all(); }
     }
-    void xAppGSPlayer::uiCommand(int32 Cmd, int32 Arg)
+    void xAppQMIVGSP::uiCommand(int32 Cmd, int32 Arg)
     {
         if(Cmd == gsp::CmdQuit) { return; }
         { std::lock_guard<std::mutex> Lk(m_Mx); m_Cmds.push_back({ Cmd, Arg }); }
         m_Cv.notify_all();
     }
-    void xAppGSPlayer::uiResize(int32 W, int32 H)
+    void xAppQMIVGSP::uiResize(int32 W, int32 H)
     {
         { std::lock_guard<std::mutex> Lk(m_Mx); m_WinW = W; m_WinH = H; m_WinStamp = std::chrono::steady_clock::now(); m_Dirty = true; }
         m_Cv.notify_all();
     }
-    void xAppGSPlayer::uiFillHud(gsp::Hud& H)
+    void xAppQMIVGSP::uiFillHud(gsp::Hud& H)
     {
         xRunScript();
         std::lock_guard<std::mutex> Lk(m_Mx);
@@ -765,7 +757,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
             }
         }
     }
-    bool xAppGSPlayer::uiWritePng(const char* Path, const uint8_t* Rgb, int32 W, int32 H)
+    bool xAppQMIVGSP::uiWritePng(const char* Path, const uint8_t* Rgb, int32 W, int32 H)
     {
         spng_ctx* Ctx = spng_ctx_new(SPNG_CTX_ENCODER);
         if(!Ctx) { return false; }
@@ -789,9 +781,9 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
     namespace {
         class xGspHost : public gsp::Host
         {
-            xAppGSPlayer& m_App;
+            xAppQMIVGSP& m_App;
         public:
-            xGspHost(xAppGSPlayer& App) : m_App(App) {}
+            xGspHost(xAppQMIVGSP& App) : m_App(App) {}
             bool pollFrame   (gsp::Frame& F) override { return m_App.uiPollFrame(F); }
             void releaseFrame()              override { m_App.uiReleaseFrame(); }
             void fillHud     (gsp::Hud& H)   override { m_App.uiFillHud(H); }
@@ -802,9 +794,9 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         };
     }
 
-    std::string xAppGSPlayer::formatBenchLine(int32 i, double Ms) { return fmt::format("render {:4d}  {:7.2f} ms", i, Ms); }
+    std::string xAppQMIVGSP::formatBenchLine(int32 i, double Ms) { return fmt::format("render {:4d}  {:7.2f} ms", i, Ms); }
 
-    int32 xAppGSPlayer::run()
+    int32 xAppQMIVGSP::run()
     {
         if(m_BenchFrames > 0)
         {
@@ -858,7 +850,7 @@ keys (along the axes of the camera): A D left / right, W S up / down, E Q forwar
         m_RenderThread = std::thread([this]() { xRenderLoop(); });
         xGspHost Host(*this);
         gsp::UiOptions O;
-        O.Title = "GS-Player"; O.WinW = m_PictureSize[0] * (m_Sbs ? 2 : 1); O.WinH = m_PictureSize[1]; O.Scale = (float)m_UiScale;
+        O.Title = "QMIV-GS-player"; O.WinW = m_PictureSize[0] * (m_Sbs ? 2 : 1); O.WinH = m_PictureSize[1]; O.Scale = (float)m_UiScale;
         O.TestFrames = m_UiTestFrames; O.TestMs = m_UiTestMs; O.TestShot = m_UiTestShot.c_str();
         const int32 Rc = gsp::runUi(Host, O);
         return Rc;

@@ -1,5 +1,5 @@
-# GS-Player dependencies (used only by the GS-Player application, switched on by PMBB_BUILD_GS_PLAYER): SDL3 (window, input, texture) and Dear ImGui (overlay), both fetched from GitHub and linked statically
-message(STATUS "${PROJECT_NAME} --> trying to fetch https://github.com/libsdl-org/SDL.git and https://github.com/ocornut/imgui.git (GS-Player)")
+# QMIV-GS-player dependencies (used only by the QMIV-GS-player application, switched on by PMBB_BUILD_GS_PLAYER): SDL3 (window, input, texture) and Dear ImGui (overlay), both fetched from GitHub and linked statically
+message(STATUS "${PROJECT_NAME} --> trying to fetch https://github.com/libsdl-org/SDL.git and https://github.com/ocornut/imgui.git (QMIV-GS-player)")
 enable_language(C) # SDL3 is written in C
 include(FetchContent)
 
@@ -38,4 +38,4 @@ add_library(gsp-imgui STATIC
 target_include_directories(gsp-imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_link_libraries(gsp-imgui PUBLIC SDL3::SDL3-static)
 target_compile_features(gsp-imgui PRIVATE cxx_std_17)
-message(STATUS "${PROJECT_NAME} --> fetch DONE (QMIV-GS-Player)")
+message(STATUS "${PROJECT_NAME} --> fetch DONE (QMIV-GS-player)")

@@ -36,9 +36,9 @@ namespace PMBB_NAMESPACE {
 
     //===============================================================================================================================================================================================================
 
-    //GS-Player: the real-time viewer of the Gaussian-splat renderer. One cloud, or two clouds side by side with the quality metrics of the pair calculated on the renders (the same code as QMIV-GS).
+    //QMIV-GS-player: the real-time viewer of the Gaussian-splat renderer. One cloud, or two clouds side by side with the quality metrics of the pair calculated on the renders (the same code as QMIV-GS).
     //Threads: the window (the main thread, gsp-ui), the render loop (here), the loader of the frames (xGspCache) and the workers of the pool shared by the renderer, the loader and the metrics.
-    class xAppGSPlayer : public xAppQM
+    class xAppQMIVGSP : public xAppQM
     {
     public:
         static const std::string_view c_BannerString;
@@ -60,7 +60,6 @@ namespace PMBB_NAMESPACE {
         bool             m_Loop        = true;
         int32            m_MaxFps      = 60;               //render rate limit
         bool             m_DomainYCbCr = true, m_DomainRGB = false;
-        int32            m_SynthAlphaCap = 1;
         flt64            m_UiScale     = 1.0;
         int32            m_UiTestFrames = 0, m_UiTestMs = 0;
         tStr             m_UiTestShot;

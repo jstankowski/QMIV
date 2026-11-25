@@ -5,7 +5,7 @@
 */
 #pragma once
 #include "xCommonDefGSR.h"
-#include "xGSR_RasterizerCmn.h"
+#include "xProjectedCloud.h"
 
 #if X_SIMD_CAN_USE_AVX
 
@@ -13,10 +13,12 @@ namespace PMBB_NAMESPACE::GSR {
 
 //===============================================================================================================================================================================================================
 
-class xRasterizerAVX : public xRasterizerCmn
+static_assert(c_TileWidth >= 8, "xRasterizerAVX requires TileWidth >= 8");
+
+class xRasterizerAVX
 {
 public:
-  static void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY);
+  static void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY, tTileBuff* restrict TileBuff);
 };
 
 //===============================================================================================================================================================================================================

@@ -8,6 +8,7 @@
 #include "xGSR_Rasterizer.h"
 #include "xTimeUtils.h"
 #include "xHelpersFLT.h"
+#include "xMemory.h"
 #include <numeric>
 #include <cstring>
 
@@ -61,12 +62,19 @@ std::string xRenderer::xFrameStats::formatFrameStatsData(flt64 TicksPerMilliSec)
 void xRenderer::create(int32V2 PictureSize, xThreadPool* ThreadPool)
 {
   m_PicSize   = PictureSize;
-  m_NumTilesX = xNumUnitsCoveringLength(PictureSize.getX(), c_Log2TileSize);
-  m_NumTilesY = xNumUnitsCoveringLength(PictureSize.getY(), c_Log2TileSize);
+  m_NumTilesX = xNumUnitsCoveringLength(PictureSize.getX(), c_Log2TileWidth );
+  m_NumTilesY = xNumUnitsCoveringLength(PictureSize.getY(), c_Log2TileHeight);
   m_NumTiles  = m_NumTilesX * m_NumTilesY;
 
   int32 MaxNumTasks = xMax(4096, m_NumTiles);
   createThrdPoolIntf(ThreadPool, MaxNumTasks);
+
+  if(ThreadPool != nullptr) //preallocate tile buffers for each thread
+  {
+    const int32 NumThreads = ThreadPool->getNumThreads();
+    m_TileBuffs.resize(NumThreads, nullptr);
+    for(int32 ThreadIdx = 0; ThreadIdx < NumThreads; ThreadIdx++) { m_TileBuffs[ThreadIdx] = (tTileBuff*)xMemory::xAlignedMallocPageAuto(sizeof(tTileBuff)); }
+  }
 
   m_RenderBuf.create(PictureSize, 0);
 
@@ -75,6 +83,9 @@ void xRenderer::create(int32V2 PictureSize, xThreadPool* ThreadPool)
 }
 void xRenderer::destroy()
 {
+  for(int32 ThreadIdx = 0; ThreadIdx < (int32)m_TileBuffs.size(); ThreadIdx++) { xMemory::xAlignedFree(m_TileBuffs[ThreadIdx]); }
+  m_TileBuffs.clear();
+
   m_RenderBuf.destroy();
   m_Tiles.clear();
   destroyThrdPoolIntf();
@@ -342,10 +353,10 @@ void xRenderer::xSortSequential()
 //convert a splat's pixel AABB to a tile AABB (limited to the picture's tile grid)
 static inline void xTileRange(const xProjectedCloud::xBoundingBox& BB, int32 NumTilesX, int32 NumTilesY, int32& TX0, int32& TY0, int32& TX1, int32& TY1)
 {
-  TX0 = BB.MinX >> c_Log2TileSize;
-  TY0 = BB.MinY >> c_Log2TileSize;
-  TX1 = std::min(NumTilesX - 1, BB.MaxX >> c_Log2TileSize);
-  TY1 = std::min(NumTilesY - 1, BB.MaxY >> c_Log2TileSize);
+  TX0 = BB.MinX >> c_Log2TileWidth ;
+  TY0 = BB.MinY >> c_Log2TileHeight;
+  TX1 = std::min(NumTilesX - 1, BB.MaxX >> c_Log2TileWidth );
+  TY1 = std::min(NumTilesY - 1, BB.MaxY >> c_Log2TileHeight);
 }
 
 void xRenderer::xAssignTile()
@@ -375,7 +386,7 @@ void xRenderer::xAssignTile()
       MaxNumSplats = xMax(MaxNumSplats, Tile.size());
     }
     flt32 AvgNumSplats = (flt32)SumNumSplats / (flt32)m_NumTiles;
-    fmt::print("TileStats Size={} Num={} Splats Avg={} Min={} Max={}\n", c_TileSize, m_NumTiles, AvgNumSplats, MinNumSplats, MaxNumSplats);
+    fmt::print("TileStats Size={}x{} Num={} Splats Avg={} Min={} Max={}\n", c_TileWidth, c_TileHeight, m_NumTiles, AvgNumSplats, MinNumSplats, MaxNumSplats);
   };
 
   if constexpr(c_ParallelAssign)
@@ -485,7 +496,7 @@ void xRenderer::xRasterize(xPicP* DstPic, tPicM* DstMsk)
       for(int32 TX = 0; TX < m_NumTilesX; TX++)
       {
         const int32 TileIdx = xTileIdx(TX, TY, m_NumTilesX);
-        m_ThPI->storeTask([this, DstPic, DstMsk, TX, TY, TileIdx](int32) { xRasterizer::RasterizeTile(DstPic, DstMsk, m_Projected, m_Tiles[TileIdx], { TX, TY }); });
+        m_ThPI->storeTask([this, DstPic, DstMsk, TX, TY, TileIdx](int32 ThreadIdx) { xRasterizer::RasterizeTile(DstPic, DstMsk, m_Projected, m_Tiles[TileIdx], { TX, TY }, m_TileBuffs[ThreadIdx]); });
       }
     }
     m_ThPI->executeStoredTasks();

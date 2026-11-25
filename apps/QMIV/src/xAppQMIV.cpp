@@ -17,7 +17,7 @@ namespace PMBB_NAMESPACE {
 const std::string_view xAppQMIV::c_BannerString =
 R"PMBBRAWSTRING(
 =============================================================================
-QMIV software v4.0-dev   [Quality Merics for Immersive Video]
+QMIV software v4.0-rc1  [Quality Merics for Immersive Video]
 
 Copyright (c) 2020-2026, Poznan University of Technology, All rights reserved.
 
@@ -40,7 +40,7 @@ https://doi.org/10.3390/app14167090
 const std::string_view xAppQMIV::c_HelpStringHead = 
 R"PMBBRAWSTRING(
 =============================================================================
-QMIV software v4.0-dev
+QMIV software v4.0-rc1
 )PMBBRAWSTRING";
 
 const std::string_view xAppQMIV::c_HelpStringGeneral = 

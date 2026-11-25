@@ -34,11 +34,11 @@ class xRasterizer
 {
 public:
 #if X_CAN_USE_AVX512
-  static inline void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIdxsTile, int32V2 TileIdxXY) { xRasterizerAVX512::RasterizeTile(DstPic, DstMsk, Projected, SplatIdxsTile, TileIdxXY); }
+  static inline void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIdxsTile, int32V2 TileIdxXY, tTileBuff* TileBuff) { xRasterizerAVX512::RasterizeTile(DstPic, DstMsk, Projected, SplatIdxsTile, TileIdxXY, TileBuff); }
 #elif X_CAN_USE_AVX
-  static inline void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIdxsTile, int32V2 TileIdxXY) { xRasterizerAVX   ::RasterizeTile(DstPic, DstMsk, Projected, SplatIdxsTile, TileIdxXY); }
+  static inline void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIdxsTile, int32V2 TileIdxXY, tTileBuff* TileBuff) { xRasterizerAVX   ::RasterizeTile(DstPic, DstMsk, Projected, SplatIdxsTile, TileIdxXY, TileBuff); }
 #else
-  static inline void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIdxsTile, int32V2 TileIdxXY) { xRasterizerSTD   ::RasterizeTile(DstPic, DstMsk, Projected, SplatIdxsTile, TileIdxXY); }
+  static inline void RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIdxsTile, int32V2 TileIdxXY, tTileBuff* TileBuff) { xRasterizerSTD   ::RasterizeTile(DstPic, DstMsk, Projected, SplatIdxsTile, TileIdxXY, TileBuff); }
 #endif
 
   static inline void RasterizePic(tRstBuf* DstPic, const xProjectedCloud& Projected) { xRasterizerSTD::RasterizePic(DstPic, Projected); }

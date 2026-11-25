@@ -9,8 +9,11 @@
 #include "xStream.h"
 #include "xPly.h"
 #include "xCfgINI.h"
+#include "xErrMsg.h"
+#include "fmt/format.h"
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
@@ -394,6 +397,214 @@ template <class MatrixType> bool xCameraParamsManager<MatrixType>::loadParams(in
   setCamParams(CamGroupIdx, Cams);
   return true;
 }
+template <class MatrixType> typename xCameraParamsManager<MatrixType>::xPoseTraceLayout xCameraParamsManager<MatrixType>::makePoseTraceLegacyLayout()
+{
+  xPoseTraceLayout Layout;
+  Layout.m_NumCols = 6;
+  for(int32 i = 0; i < 6; i++) { Layout.m_ColIdx[i] = i; } //the first six ePoseTraceCol are X, Y, Z, Yaw, Pitch, Roll
+  return Layout;
+}
+template <class MatrixType> bool xCameraParamsManager<MatrixType>::parsePoseTraceHeader(const std::string& Row, xPoseTraceLayout& Layout)
+{
+  Layout = xPoseTraceLayout();
+
+  const std::vector<std::string> Names = xString::split(Row, ',');
+  if(Names.empty() || (int32)Names.size() > c_NumPoseTraceCols) { xErrMsg::printError("ERROR --> PoseTraceFile: wrong number of columns in the header"); return false; }
+
+  for(int32 i = 0; i < (int32)Names.size(); i++)
+  {
+    const std::string Name = xString::toLower(Names[i]);
+
+    int32 Col = NOT_VALID;
+    for(int32 c = 0; c < c_NumPoseTraceCols; c++) { if(Name == c_PoseTraceColNames[c]) { Col = c; } }
+
+    if(Col == NOT_VALID                  ) { xErrMsg::printError(fmt::format("ERROR --> PoseTraceFile: unknown column \"{}\" in the header", Name)); return false; }
+    if(Layout.m_ColIdx[Col] != NOT_VALID) { xErrMsg::printError(fmt::format("ERROR --> PoseTraceFile: column \"{}\" repeated in the header", Name)); return false; }
+    Layout.m_ColIdx[Col] = i;
+  }
+  Layout.m_NumCols = (int32)Names.size();
+
+  const int32 NumPos   = (int32)Layout.has(ePoseTraceCol::X ) + (int32)Layout.has(ePoseTraceCol::Y    ) + (int32)Layout.has(ePoseTraceCol::Z    );
+  const int32 NumEuler = (int32)Layout.has(ePoseTraceCol::Yaw) + (int32)Layout.has(ePoseTraceCol::Pitch) + (int32)Layout.has(ePoseTraceCol::Roll );
+  const int32 NumQuat  = (int32)Layout.has(ePoseTraceCol::Qw ) + (int32)Layout.has(ePoseTraceCol::Qx   ) + (int32)Layout.has(ePoseTraceCol::Qy   ) + (int32)Layout.has(ePoseTraceCol::Qz);
+  const int32 NumFocal = (int32)Layout.has(ePoseTraceCol::Fx ) + (int32)Layout.has(ePoseTraceCol::Fy   );
+
+  if(NumPos != 3)                                         { xErrMsg::printError("ERROR --> PoseTraceFile: columns x, y, z are required");                       return false; }
+  if(!((NumEuler == 3 && NumQuat == 0) || (NumEuler == 0 && NumQuat == 4))) { xErrMsg::printError("ERROR --> PoseTraceFile: rotation must be given as yaw, pitch, roll or as qw, qx, qy, qz"); return false; }
+  if(NumFocal == 1)                                       { xErrMsg::printError("ERROR --> PoseTraceFile: columns fx and fy must be given together");            return false; }
+  if(NumFocal == 2 && Layout.has(ePoseTraceCol::Zoom))    { xErrMsg::printError("ERROR --> PoseTraceFile: use either fx, fy or zoom, not both");                 return false; }
+  return true;
+}
+template <class MatrixType> bool xCameraParamsManager<MatrixType>::parsePoseTraceRow(const std::string& Row, const xPoseTraceLayout& Layout, flt64 (&Values)[c_NumPoseTraceCols])
+{
+  flt64       Cells[c_NumPoseTraceCols];
+  const char* Curr = Row.c_str();
+  for(int32 i = 0; i < Layout.m_NumCols; i++)
+  {
+    char* End = nullptr;
+    Cells[i] = std::strtod(Curr, &End);
+    if(End == Curr) { return false; } //no number found
+    while(*End == ' ' || *End == '\t') { End++; }
+
+    if(i < Layout.m_NumCols - 1) { if(*End != ',') { return false; } Curr = End + 1; }
+    else                         { while(*End == '\r' || *End == '\n') { End++; } if(*End != '\0') { return false; } }
+  }
+
+  for(int32 c = 0; c < c_NumPoseTraceCols; c++) { Values[c] = Layout.has((ePoseTraceCol)c) ? Cells[Layout.m_ColIdx[c]] : 0.0; }
+
+  //values that make no sense for a camera
+  if(Layout.has(ePoseTraceCol::Fx  ) && !(Values[(int32)ePoseTraceCol::Fx] > 0.0 && Values[(int32)ePoseTraceCol::Fy] > 0.0)) { return false; }
+  if(Layout.has(ePoseTraceCol::Zoom) && !(Values[(int32)ePoseTraceCol::Zoom] > 0.0)) { return false; }
+  if(Layout.has(ePoseTraceCol::Qw  ) && !(xPow2(Values[(int32)ePoseTraceCol::Qw]) + xPow2(Values[(int32)ePoseTraceCol::Qx]) + xPow2(Values[(int32)ePoseTraceCol::Qy]) + xPow2(Values[(int32)ePoseTraceCol::Qz]) > 0.0)) { return false; }
+  return true;
+}
+template <class MatrixType> typename xCameraParamsManager<MatrixType>::tCamParams xCameraParamsManager<MatrixType>::buildPoseTraceCam(const tCamParams& RefCam, int32V2 Resolution, const xPoseTraceLayout& Layout, const flt64 (&Values)[c_NumPoseTraceCols])
+{
+  const flt64 X = Values[(int32)ePoseTraceCol::X], Y = Values[(int32)ePoseTraceCol::Y], Z = Values[(int32)ePoseTraceCol::Z];
+
+  flt64 R[3][3];
+  if(Layout.has(ePoseTraceCol::Qw))
+  {
+    //quaternion -> rotation matrix, the same as for the cameras from the PLY header
+    flt64 qw = Values[(int32)ePoseTraceCol::Qw], qx = Values[(int32)ePoseTraceCol::Qx], qy = Values[(int32)ePoseTraceCol::Qy], qz = Values[(int32)ePoseTraceCol::Qz];
+    const flt64 Norm = std::sqrt(qw*qw + qx*qx + qy*qy + qz*qz);
+    qw /= Norm; qx /= Norm; qy /= Norm; qz /= Norm;
+
+    R[0][0] = 1.0 - 2.0*(qy*qy+qz*qz); R[0][1] =       2.0*(qx*qy-qw*qz); R[0][2] =       2.0*(qx*qz+qw*qy);
+    R[1][0] =       2.0*(qx*qy+qw*qz); R[1][1] = 1.0 - 2.0*(qx*qx+qz*qz); R[1][2] =       2.0*(qy*qz-qw*qx);
+    R[2][0] =       2.0*(qx*qz-qw*qy); R[2][1] =       2.0*(qy*qz+qw*qx); R[2][2] = 1.0 - 2.0*(qx*qx+qy*qy);
+  }
+  else
+  {
+    const flt64 Yaw = Values[(int32)ePoseTraceCol::Yaw], Pitch = Values[(int32)ePoseTraceCol::Pitch], Roll = Values[(int32)ePoseTraceCol::Roll];
+    const flt64 cy = std::cos(Yaw   * xc_DegToRad<flt64>), sy = std::sin(Yaw   * xc_DegToRad<flt64>);
+    const flt64 cp = std::cos(Pitch * xc_DegToRad<flt64>), sp = std::sin(Pitch * xc_DegToRad<flt64>);
+    const flt64 cr = std::cos(Roll  * xc_DegToRad<flt64>), sr = std::sin(Roll  * xc_DegToRad<flt64>);
+
+    //R = Rz(Yaw) * Ry(Pitch) * Rx(Roll) -- MIV/TMIV common reference frame convention (Z-up)
+    R[0][0] = cy*cp; R[0][1] = cy*sp*sr - sy*cr; R[0][2] = cy*sp*cr + sy*sr;
+    R[1][0] = sy*cp; R[1][1] = sy*sp*sr + cy*cr; R[1][2] = sy*sp*cr - cy*sr;
+    R[2][0] = -sp  ; R[2][1] = cp*sr           ; R[2][2] = cp*cr           ;
+  }
+
+  tRotation Rotation;
+  for(int32 h = 0; h < 3; h++) { for(int32 w = 0; w < 3; w++) { Rotation[h][w] = (MatrixType)R[h][w]; } }
+  const tTranslation Position = { (MatrixType)X, (MatrixType)Y, (MatrixType)Z };
+
+  tCamParams CP;
+  initPoseTraceCam(CP, RefCam, Resolution, Rotation, Position);
+
+  auto& K = CP.getIntrinsics();
+  const auto& RefK = RefCam.getIntrinsics();
+  for(int32 r = 0; r < 4; r++) { for(int32 c = 0; c < 4; c++) { K[r][c] = RefK[r][c]; } }
+  if(Layout.has(ePoseTraceCol::Fx))   { K[0][0] = (MatrixType)Values[(int32)ePoseTraceCol::Fx]; K[1][1] = (MatrixType)Values[(int32)ePoseTraceCol::Fy]; }
+  if(Layout.has(ePoseTraceCol::Zoom)) { K[0][0] *= (MatrixType)Values[(int32)ePoseTraceCol::Zoom]; K[1][1] *= (MatrixType)Values[(int32)ePoseTraceCol::Zoom]; }
+
+  CP.calculateDerrived();
+  return CP;
+}
+template <class MatrixType> void xCameraParamsManager<MatrixType>::initPoseTraceCam(tCamParams& CP, const tCamParams& RefCam, int32V2 Resolution, const tRotation& Rotation, const tTranslation& Position)
+{
+  CP.setCamName   ("PoseTrace");
+  CP.setResolution(Resolution);
+  CP.setProjType  (eProjType::Perspective);
+  CP.setZnear     (RefCam.getZnear());
+  CP.setZfar      (RefCam.getZfar());
+
+  auto& E = CP.getExtrinsics();
+  E.setIdentity();
+  E.setRotation   (Rotation);
+  E.setTranslation(Position);
+}
+template <class MatrixType> bool xCameraParamsManager<MatrixType>::parseViewpointsCount(const std::string& Row, int32& NumViewpoints)
+{
+  if(Row.find(',') != std::string::npos) { return false; } //a row of a CSV posetrace always has commas
+
+  const int32 Num = xString::StrToXXX<int32>(Row, NOT_VALID);
+  if(Num <= 0) { return false; } //no number or no viewpoints
+
+  NumViewpoints = Num;
+  return true;
+}
+template <class MatrixType> bool xCameraParamsManager<MatrixType>::parseViewpoints(std::istream& Stream, int32 NumViewpoints, std::vector<xViewpoint>& Viewpoints)
+{
+  std::vector<flt64> Numbers;
+  flt64              Number = 0.0;
+  while(Stream >> Number) { Numbers.push_back(Number); }
+  if(!Stream.eof()) { xErrMsg::printError("ERROR --> PoseTraceFile: viewpoints file contains something that is not a number"); return false; }
+
+  //the number of numbers per viewpoint tells which layout the file has
+  const int64 NumNumbers = (int64)Numbers.size();
+  const int64 NumPerView = NumNumbers / NumViewpoints;
+  xViewpointLayout Layout = { NOT_VALID, false, false };
+  for(int32 l = 0; l < c_NumViewpointLayouts; l++) { if(NumPerView == c_ViewpointLayouts[l].m_NumValues) { Layout = c_ViewpointLayouts[l]; } }
+  if(NumNumbers != NumPerView * NumViewpoints || Layout.m_NumValues == NOT_VALID)
+  {
+    xErrMsg::printError(fmt::format("ERROR --> PoseTraceFile: viewpoints file declares {} viewpoints and has {} numbers, expected {}, {} or {} numbers per viewpoint", NumViewpoints, NumNumbers, c_ViewpointLayouts[0].m_NumValues, c_ViewpointLayouts[1].m_NumValues, c_ViewpointLayouts[2].m_NumValues));
+    return false;
+  }
+
+  Viewpoints.resize(NumViewpoints);
+  for(int32 v = 0; v < NumViewpoints; v++)
+  {
+    const flt64* P  = Numbers.data() + (int64)v * NumPerView; //the next number to read
+    xViewpoint&  VP = Viewpoints[v];
+    VP.m_Pos    = { (MatrixType)P[0], (MatrixType)P[1], (MatrixType)P[2] }; P += 3;
+    VP.m_Target = { (MatrixType)P[0], (MatrixType)P[1], (MatrixType)P[2] }; P += 3;
+    VP.m_Up     = { (MatrixType)P[0], (MatrixType)P[1], (MatrixType)P[2] }; P += 3;
+    VP.m_Focal  = { (MatrixType)P[0], (MatrixType)P[1] };                   P += 2;
+    VP.m_Center = { 0, 0 };
+    VP.m_OrigHeight = 0.0;
+    if(Layout.m_HasCenter ) { VP.m_Center = { (MatrixType)P[0], (MatrixType)P[1] }; P += 2; }
+    if(Layout.m_HasPicSize) { VP.m_OrigHeight = P[1]; } //the width P[0] is not used, the intrinsics are scaled by the ratio of the picture heights
+
+    if(!(VP.m_Focal.getX() > 0 && VP.m_Focal.getY() > 0) || !(VP.m_OrigHeight >= 0.0))
+    {
+      xErrMsg::printError(fmt::format("ERROR --> PoseTraceFile: wrong focal length or picture size of viewpoint {}", v));
+      return false;
+    }
+  }
+  return true;
+}
+template <class MatrixType> bool xCameraParamsManager<MatrixType>::buildViewpointCam(const tCamParams& RefCam, int32V2 Resolution, const xViewpoint& Viewpoint, tCamParams& CP)
+{
+  //camera axes: Forward looks at the target, Right = Forward x Up, Down = Forward x Right
+  tTranslation Forward = Viewpoint.m_Target;
+  Forward -= Viewpoint.m_Pos;
+  if(!(Forward.getLength() > 0)) { return false; }
+  Forward.modNormalize();
+
+  tTranslation Up    = Viewpoint.m_Up; //getCrossProduct needs a non-const argument
+  tTranslation Right = Forward.getCrossProduct(Up);
+  if(!(Right.getLength() > 0)) { return false; }
+  Right.modNormalize();
+
+  tTranslation Down = Forward.getCrossProduct(Right);
+
+  //world to camera rotation, the camera looks along +Z, X goes right and Y goes down (the same frame as the COLMAP cameras)
+  tRotation Rotation;
+  for(int32 i = 0; i < 3; i++) { Rotation[0][i] = Right.at(i); Rotation[1][i] = Down.at(i); Rotation[2][i] = Forward.at(i); }
+  initPoseTraceCam(CP, RefCam, Resolution, Rotation, Viewpoint.m_Pos);
+
+  //intrinsics: focal length and center are given for a picture OrigHeight rows high and scaled to the rendered picture by the ratio of heights
+  auto& K = CP.getIntrinsics();
+  K.setIdentity();
+  K[0][0] = Viewpoint.m_Focal .getX(); K[1][1] = Viewpoint.m_Focal .getY();
+  K[0][2] = Viewpoint.m_Center.getX(); K[1][2] = Viewpoint.m_Center.getY();
+  if(Viewpoint.m_OrigHeight > 0.0) { K.rescaleByFactorXY(xMakeVec2((MatrixType)((flt64)Resolution.getY() / Viewpoint.m_OrigHeight))); }
+
+  //no center: the picture center is used and the projection is symmetric, built from Fy only
+  if(!(Viewpoint.m_Center.getX() > 0 && Viewpoint.m_Center.getY() > 0))
+  {
+    const xVec2<MatrixType> Center = xVec2<MatrixType>(Resolution) * (MatrixType)0.5;
+    K[0][2] = Center.getX();
+    K[1][2] = Center.getY();
+    K[0][0] = K[1][1];
+  }
+
+  CP.calculateDerrived();
+  return true;
+}
 template <class MatrixType> bool xCameraParamsManager<MatrixType>::loadPoseTraceParams(int32 CamGroupIdx, const std::string& PoseTraceFilePath, int32V2 Resolution)
 {
   if(m_SelCamIdx[c_RealGroupIdx].empty()) { return false; }
@@ -402,75 +613,39 @@ template <class MatrixType> bool xCameraParamsManager<MatrixType>::loadPoseTrace
   std::ifstream File(PoseTraceFilePath);
   if(!File.is_open()) { return false; }
 
-  auto TryParseValues = [](const std::string& Line, std::vector<flt64>& Values) -> bool
-  {
-    Values.clear();
-    std::stringstream LineStream(Line);
-    std::string Token;
-    try
-    {
-      while(std::getline(LineStream, Token, ',')) { Values.push_back(std::stod(Token)); }
-    }
-    catch(const std::exception&) { return false; }
-    return Values.size() == 6;
-  };
-
-  auto BuildParams = [&RefCam, Resolution](flt64 X, flt64 Y, flt64 Z, flt64 Yaw, flt64 Pitch, flt64 Roll) -> tCamParams
-  {
-    const flt64 cy = std::cos(Yaw   * xc_DegToRad<flt64>), sy = std::sin(Yaw   * xc_DegToRad<flt64>);
-    const flt64 cp = std::cos(Pitch * xc_DegToRad<flt64>), sp = std::sin(Pitch * xc_DegToRad<flt64>);
-    const flt64 cr = std::cos(Roll  * xc_DegToRad<flt64>), sr = std::sin(Roll  * xc_DegToRad<flt64>);
-
-    //R = Rz(Yaw) * Ry(Pitch) * Rx(Roll) -- MIV/TMIV common reference frame convention (Z-up)
-    const flt64 R[3][3] = {
-      { cy*cp, cy*sp*sr - sy*cr, cy*sp*cr + sy*sr },
-      { sy*cp, sy*sp*sr + cy*cr, sy*sp*cr - cy*sr },
-      { -sp  , cp*sr           , cp*cr            }
-    };
-
-    tCamParams CP;
-    CP.setCamName   ("PoseTrace");
-    CP.setResolution(Resolution);
-    CP.setProjType  (eProjType::Perspective);
-    CP.setZnear     (RefCam.getZnear());
-    CP.setZfar      (RefCam.getZfar());
-
-    auto& K = CP.getIntrinsics();
-    const auto& RefK = RefCam.getIntrinsics();
-    for(int32 r = 0; r < 4; r++) { for(int32 c = 0; c < 4; c++) { K[r][c] = RefK[r][c]; } }
-
-    auto& E = CP.getExtrinsics();
-    E.zero();
-    for(int32 w = 0; w < 3; w++) { E[0][w] = (MatrixType)R[0][w]; }
-    for(int32 w = 0; w < 3; w++) { E[1][w] = (MatrixType)R[1][w]; }
-    for(int32 w = 0; w < 3; w++) { E[2][w] = (MatrixType)R[2][w]; }
-    E[0][3] = (MatrixType)X;
-    E[1][3] = (MatrixType)Y;
-    E[2][3] = (MatrixType)Z;
-    E[3][3] = (MatrixType)1;
-
-    CP.calculateDerrived();
-    return CP;
-  };
-
   std::vector<tCamParams> PoseTraceCams;
+  xPoseTraceLayout        Layout = makePoseTraceLegacyLayout();
+  flt64                   Values[c_NumPoseTraceCols];
 
   std::string Line;
-  std::getline(File, Line);
+  int32       LineNum = 1;
+  if(!std::getline(File, Line)) { return false; }
+
+  int32 NumViewpoints = 0;
+  if(parseViewpointsCount(Line, NumViewpoints)) //viewpoints file
   {
-    std::vector<flt64> Values;
-    if(TryParseValues(Line, Values)) { PoseTraceCams.push_back(BuildParams(Values[0], Values[1], Values[2], Values[3], Values[4], Values[5])); }
-    //otherwise this is a header line - discard it
+    std::vector<xViewpoint> Viewpoints;
+    if(!parseViewpoints(File, NumViewpoints, Viewpoints)) { return false; }
+
+    for(int32 v = 0; v < NumViewpoints; v++)
+    {
+      tCamParams CP;
+      if(!buildViewpointCam(RefCam, Resolution, Viewpoints[v], CP)) { xErrMsg::printError(fmt::format("ERROR --> PoseTraceFile: viewpoint {} has the same position and target or the up vector parallel to the view direction", v)); return false; }
+      PoseTraceCams.push_back(std::move(CP));
+    }
+    setCamParams(CamGroupIdx, PoseTraceCams);
+    return true;
   }
+
+  if(parsePoseTraceRow(Line, Layout, Values)) { PoseTraceCams.push_back(buildPoseTraceCam(RefCam, Resolution, Layout, Values)); } //no header, the first row is data
+  else if(!parsePoseTraceHeader(Line, Layout)) { return false; }                                                                    //otherwise it has to be a header
 
   while(std::getline(File, Line))
   {
+    LineNum++;
     if(Line.find_first_not_of(" \t\r\n") == std::string::npos) { continue; } //tolerate trailing blank lines
-
-    std::vector<flt64> Values;
-    if(!TryParseValues(Line, Values)) { return false; }
-
-    PoseTraceCams.push_back(BuildParams(Values[0], Values[1], Values[2], Values[3], Values[4], Values[5]));
+    if(!parsePoseTraceRow(Line, Layout, Values)) { xErrMsg::printError(fmt::format("ERROR --> PoseTraceFile: wrong values in line {}", LineNum)); return false; }
+    PoseTraceCams.push_back(buildPoseTraceCam(RefCam, Resolution, Layout, Values));
   }
   if(PoseTraceCams.empty()) { return false; }
 

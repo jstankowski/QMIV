@@ -19,6 +19,7 @@
 #include "xCameraParamsManager.h"
 #include "xXXH.h"
 #include "xUtilsAppQM.h"
+#include "xCloudCache.h"
 
 namespace PMBB_NAMESPACE {
 
@@ -83,6 +84,7 @@ protected:
   //sequences & buffers
   FVGS::xSeqPlyList     m_SeqPlyIn;
   FVGS::xGaussianCloudI m_Cloud;
+  xCloudCache           m_CloudCache;
   std::vector<xSeqPic*> m_SeqPicSyn;
   xPicP                 m_PicOutP;
   xPicP                 m_PicTmpP;
@@ -113,7 +115,7 @@ public:
   bool        readConfiguration  ();
   std::string formatConfiguration();
   eAppRes     validateInputFiles ();
-  std::string formatWarnings     () { return ""; }
+  std::string formatWarnings     ();
 
   void    setupMultithreading ();
   void    ceaseMultithreading ();
@@ -134,12 +136,12 @@ protected:
   std::string xFormatIdx(int32 FrameIdx, int32 ViewIdx) { return fmt::format("Frame {:08d} ", FrameIdx) + (m_NumViews > 1 ? fmt::format("View {:03d} ", ViewIdx) : ""); }
   std::string xFormatIdx(int32 FrameIdx) { return fmt::format("Frame {:08d} ", FrameIdx); }
 
-  xXXH128::tHash xHashCloudFrame(const FVGS::xGaussianCloudI& Cloud, uint64* OutTicks = nullptr);
+  xXXH128::tHash xHashCloudFrame(const FVGS::xGaussianCloudI& Cloud);
 
   eAppRes xProcessStaticCams ();
   eAppRes xProcessPoseTrace  ();
   eAppRes xRenderWriteHashOne(const FVGS::xGaussianCloudI* Cloud, const GSR::tCamPar& Cam, int32 LogFrameIdx, int32 LogViewIdx, int32 OutSlotIdx);
-  eAppRes xWriteSynthFrame(int32 OutSlotIdx, uint64* OutTicks = nullptr);
+  eAppRes xWriteSynthFrame(int32 OutSlotIdx);
   int32   xDetermineMaxNumTasks();
 
 public:

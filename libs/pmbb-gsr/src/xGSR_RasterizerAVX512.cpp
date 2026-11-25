@@ -23,7 +23,7 @@ static inline __m512 xExp(__m512 x) { return xExponentialAVX512<X_PMBB_GSR_EXP_B
 
 //===============================================================================================================================================================================================================
 
-void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY)
+void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY, tTileBuff* restrict TileBuff)
 {
   const int32 NumSplats = (int32)SplatIndicesTile.size();
   if(NumSplats == 0) { return; }
@@ -31,16 +31,13 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
   const int32 PicWidth  = DstPic->getWidth ();
   const int32 PicHeight = DstPic->getHeight();
 
-  const int32 PixX0 = TileIdxXY.getX() * c_TileSize;
-  const int32 PixY0 = TileIdxXY.getY() * c_TileSize;
-  const int32 PixX1 = std::min(PixX0 + c_TileSize - 1, PicWidth  - 1);
-  const int32 PixY1 = std::min(PixY0 + c_TileSize - 1, PicHeight - 1);
+  const int32 PixX0 = TileIdxXY.getX() * c_TileWidth ;
+  const int32 PixY0 = TileIdxXY.getY() * c_TileHeight;
+  const int32 PixX1 = std::min(PixX0 + c_TileWidth  - 1, PicWidth  - 1);
+  const int32 PixY1 = std::min(PixY0 + c_TileHeight - 1, PicHeight - 1);
 
-#if (LOG2_TILE_SIZE <= 6)
-  tTileCache TileBuff; memset(&TileBuff, 0, sizeof(tTileCache)); //[RGBA][y][x]
-#else
-  tTileCache* TileBuff = new tTileCache; memset(TileBuff, 0, sizeof(tTileCache));
-#endif
+  //clear local tile cache
+  memset(TileBuff, 0, sizeof(tTileBuff));
 
   const __m512 LaneIdx = _mm512_setr_ps(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
 
@@ -78,7 +75,7 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
       const int32 TLx0 = X0 - PixX0;
       const int32 TLx1 = X1 - PixX0;
 
-      // Chunks are aligned to the tile, not to TLx0, so ChunkStart+15 never exceeds c_TileSize-1 -
+      // Chunks are aligned to the tile, not to TLx0, so ChunkStart+15 never exceeds c_TileWidth-1 -
       // a chunk may overhang past [TLx0,TLx1], RangeMask below excludes those lanes instead of a scalar tail.
       const int32 ChunkStart0 = TLx0 & ~15;
 
@@ -108,17 +105,10 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
         const __mmask16 AlphaMask = _mm512_cmp_ps_mask(AlphaEff, _mm512_set1_ps(c_AlphaThreshold), _CMP_GE_OQ);
         CombinedMask = CombinedMask & AlphaMask;
 
-#if (LOG2_TILE_SIZE <= 6)
-        flt32* TileRowR = &TileBuff[(int32)eCmp::R][TLy][x];
-        flt32* TileRowG = &TileBuff[(int32)eCmp::G][TLy][x];
-        flt32* TileRowB = &TileBuff[(int32)eCmp::B][TLy][x];
-        flt32* TileRowA = &TileBuff[(int32)eCmp::A][TLy][x];
-#else
         flt32* TileRowR = &((*TileBuff)[(int32)eCmp::R][TLy][x]);
         flt32* TileRowG = &((*TileBuff)[(int32)eCmp::G][TLy][x]);
         flt32* TileRowB = &((*TileBuff)[(int32)eCmp::B][TLy][x]);
         flt32* TileRowA = &((*TileBuff)[(int32)eCmp::A][TLy][x]);
-#endif
 
         const __m512 AccA        = _mm512_loadu_ps(TileRowA);
         const __mmask16 SatMask  = _mm512_cmp_ps_mask(AccA, _mm512_set1_ps(c_AccAlphaSat), _CMP_LT_OQ);
@@ -141,12 +131,8 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
     {
       if(i && ((i & 0x3F) == 0))
       {
-#if (LOG2_TILE_SIZE <= 6)
-        const flt32* PtrTileA = &(TileBuff[(int32)eCmp::A][0][0]);
-#else
         const flt32* PtrTileA = &((*TileBuff)[(int32)eCmp::A][0][0]);
-#endif
-        const __m512 SatVec = _mm512_set1_ps(c_AccAlphaSat);
+        const __m512 SatVec   = _mm512_set1_ps(c_AccAlphaSat);
         bool Continue = false;
         for(int32 p = 0; p < c_TileArea; p += 16)
         {
@@ -178,11 +164,7 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
       {
         const int32 PicY = PixY0 + y;
         uint16* restrict DstRowPtr = DstPtr + PicY * DstStride;
-  #if (LOG2_TILE_SIZE <= 6)
-        const flt32* SrcRowPtr = &TileBuff[CmpIdx][y][0];
-  #else
-        const flt32* SrcRowPtr = &((*TileBuff)[CmpIdx][y][0]);
-  #endif
+        const flt32*     SrcRowPtr = &((*TileBuff)[CmpIdx][y][0]);
         int32 x = 0;
         for(; x + 16 <= RowWidth; x += 16)
         {
@@ -197,11 +179,7 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
         for(; x < RowWidth; x++)
         {
           const int32 PicX = PixX0 + x;
-  #if (LOG2_TILE_SIZE <= 6)
-          flt32  SrcVal = TileBuff[CmpIdx][y][x];
-  #else
           flt32  SrcVal = (*TileBuff)[CmpIdx][y][x];
-  #endif
           uint16 DstVal = (uint16)xClip(xRoundF32ToI32(SrcVal * MaxValF32), 0, MaxValI32);
           DstRowPtr[PicX] = DstVal;
         }
@@ -225,11 +203,7 @@ void xRasterizerAVX512::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProje
       for(int32 x = 0; x <= PixX1 - PixX0; x++)
       {
         const int32 PicX = PixX0 + x;
-#if (LOG2_TILE_SIZE <= 6)
-        flt32  SrcVal = TileBuff[3][y][x];
-#else
         flt32  SrcVal = (*TileBuff)[3][y][x];
-#endif
         uint16 DstVal = (uint16)xClip(xRoundF32ToI32(SrcVal * MaxValF32), 0, MaxValI32);
         DstRowPtr[PicX] = DstVal;
       }

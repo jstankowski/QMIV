@@ -24,7 +24,7 @@ static inline flt64 xExp(flt64 x) { return xExponential<X_PMBB_GSR_EXP_BOUND_CHE
 
 //===============================================================================================================================================================================================================
 
-void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY)
+void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjectedCloud& Projected, const tSplIdxV& SplatIndicesTile, int32V2 TileIdxXY, tTileBuff* restrict TileBuff)
 {
   const int32 NumSplats = (int32)SplatIndicesTile.size();
   if(NumSplats == 0) { return; }
@@ -33,17 +33,13 @@ void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjecte
   const int32 PicHeight = DstPic->getHeight();
 
   // Pixel bounds of this tile (clamped to image borders)
-  const int32 PixX0 = TileIdxXY.getX() * c_TileSize;
-  const int32 PixY0 = TileIdxXY.getY() * c_TileSize;
-  const int32 PixX1 = std::min(PixX0 + c_TileSize - 1, PicWidth  - 1);
-  const int32 PixY1 = std::min(PixY0 + c_TileSize - 1, PicHeight - 1);
+  const int32 PixX0 = TileIdxXY.getX() * c_TileWidth ;
+  const int32 PixY0 = TileIdxXY.getY() * c_TileHeight;
+  const int32 PixX1 = std::min(PixX0 + c_TileWidth  - 1, PicWidth  - 1);
+  const int32 PixY1 = std::min(PixY0 + c_TileHeight - 1, PicHeight - 1);
 
-  //local tile cache
-#if (LOG2_TILE_SIZE <= 6)
-  tTileCache TileBuff; memset(&TileBuff, 0, sizeof(tTileCache)); //[RGBA][y][x]
-#else
-  tTileCache* TileBuff = new tTileCache; memset(TileBuff, 0, sizeof(tTileCache));
-#endif
+  //clear local tile cache
+  memset(TileBuff, 0, sizeof(tTileBuff));
 
   //Iterate Gaussians in front-to-back order
   for(int32 i = 0; i < NumSplats; i++)
@@ -83,11 +79,7 @@ void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjecte
         const int32 TLx = Px - PixX0; // local tile col
 
         // Early exit if tile pixel already saturated (accumulated alpha >= c_AccAlphaSat)
-#if (LOG2_TILE_SIZE <= 6)
-        if(TileBuff[(int32)eCmp::A][TLy][TLx] >= c_AccAlphaSat) { continue; }
-#else
         if((*TileBuff)[(int32)eCmp::A][TLy][TLx] >= c_AccAlphaSat) { continue; }
-#endif
 
         // EWA quadratic form: d^T * Sigma^{-1} * d  where d = (Dx, Dy) = icA*Dx^2 + 2*icB*Dx*Dy + icC*Dy^2
         // EWA weight: same quadratic form as MGM (mathematically equivalent to MGM's sigma)
@@ -106,27 +98,16 @@ void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjecte
         if(AlphaEff < c_AlphaThreshold) { continue; }
 
         // Alpha compositing: front-to-back blending
-#if (LOG2_TILE_SIZE <= 6)
-        const flt32 Transmit = (1.0f - TileBuff[(int32)eCmp::A][TLy][TLx]);
-#else
         const flt32 Transmit = (1.0f - (*TileBuff)[(int32)eCmp::A][TLy][TLx]);
-#endif
         const flt32 ContribA = AlphaEff * Transmit;
         const flt32 ContribR = ContribA * R;
         const flt32 ContribG = ContribA * G;
         const flt32 ContribB = ContribA * B;
 
-#if (LOG2_TILE_SIZE <= 6)
-        TileBuff[(int32)eCmp::R][TLy][TLx] += ContribR;
-        TileBuff[(int32)eCmp::G][TLy][TLx] += ContribG;
-        TileBuff[(int32)eCmp::B][TLy][TLx] += ContribB;
-        TileBuff[(int32)eCmp::A][TLy][TLx] += ContribA;
-#else
         (*TileBuff)[(int32)eCmp::R][TLy][TLx] += ContribR;
         (*TileBuff)[(int32)eCmp::G][TLy][TLx] += ContribG;
         (*TileBuff)[(int32)eCmp::B][TLy][TLx] += ContribB;
         (*TileBuff)[(int32)eCmp::A][TLy][TLx] += ContribA;
-#endif
       } //end of loop over AABB x
     } //end of loop over AABB y
 
@@ -135,11 +116,7 @@ void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjecte
       if(i && ((i & 0x3F) == 0)) //every 63
       {
         bool Continue = false;
-#if (LOG2_TILE_SIZE <= 6)
-        const flt32* PtrTileA = &(TileBuff[(int32)eCmp::A][0][0]);
-#else
         const flt32* PtrTileA = &((*TileBuff)[(int32)eCmp::A][0][0]);
-#endif
         for(int32 p = 0; p < c_TileArea; p++)
         {
           if(PtrTileA[p] < c_AccAlphaSat) { Continue = true; break; }
@@ -165,11 +142,7 @@ void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjecte
         for(int32 x = 0; x <= PixX1 - PixX0; x++)
         {
           const int32 PicX = PixX0 + x;
-  #if (LOG2_TILE_SIZE <= 6)
-          flt32  SrcVal = TileBuff[CmpIdx][y][x];
-  #else
           flt32  SrcVal = (*TileBuff)[CmpIdx][y][x];
-  #endif
           uint16 DstVal = (uint16)xClip(xRoundF32ToI32(SrcVal * MaxValF32), 0, MaxValI32);
           DstRowPtr[PicX] = DstVal;
         }
@@ -192,11 +165,7 @@ void xRasterizerSTD::RasterizeTile(xPicP* DstPic, tPicM* DstMsk, const xProjecte
       for(int32 x = 0; x <= PixX1 - PixX0; x++)
       {
         const int32 PicX = PixX0 + x;
-#if (LOG2_TILE_SIZE <= 6)
-        flt32  SrcVal = TileBuff[3][y][x];
-#else
         flt32  SrcVal = (*TileBuff)[3][y][x];
-#endif
         uint16 DstVal = (uint16)xClip(xRoundF32ToI32(SrcVal * MaxValF32), 0, MaxValI32);
         DstRowPtr[PicX] = DstVal;
       }

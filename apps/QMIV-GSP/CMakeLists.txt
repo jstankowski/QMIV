@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.15 FATAL_ERROR)
 
 #=========================================================================================================================================
-# GS-Player - real-time viewer of Gaussian-splat clouds 
+# QMIV-GS-player - real-time viewer of Gaussian-splat clouds 
 #=========================================================================================================================================
 add_subdirectory(ui gsp-ui)  # the window (SDL3 + Dear ImGui), built once; defines LIB_GSP_UI_NAME
 
-set(APP_NAME "QMIV-GS-Player")
+set(APP_NAME "QMIV-GS-player")
 set(LIB_GSP_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 
 set(APP_DEPENDENCIES "${LIB_PMBB_BASE_NAME}" "${LIB_PMBB_CORE_NAME}" "${LIB_PMBB_SLST_NAME}" "${LIB_PMBB_IVQM_NAME}" "${LIB_PMBB_FVGS_NAME}" "${LIB_PMBB_GSR_NAME}" "${LIB_PMBB_QMAU_NAME}" "${LIB_PMBB_HASH_NAME}")
